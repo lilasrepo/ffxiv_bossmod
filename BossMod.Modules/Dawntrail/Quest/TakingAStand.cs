@@ -81,24 +81,6 @@ class Kickdown(BossModule module) : Components.Knockback(module, AID.Kickdown)
 
     public override IEnumerable<Source> Sources(int slot, Actor actor) => Casters.Select(c => new Source(c.Position, 18, Module.CastFinishAt(c.CastInfo)));
 
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        if (Casters.Count == 0)
-            return;
-
-        var source = Casters[0];
-        var arenaBounds = ShapeDistance.InvertedCircle(Arena.Center, 20);
-
-        float kbdist(WPos playerPos)
-        {
-            var dir = (playerPos - source.Position).Normalized();
-            var expected = playerPos + 18 * dir;
-            return arenaBounds(expected);
-        }
-
-        hints.AddForbiddenZone(kbdist, Module.CastFinishAt(source.CastInfo));
-    }
-
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
         if (spell.Action == WatchedAction)
@@ -193,7 +175,7 @@ class BakoolJaJaStates : StateMachineBuilder
 }
 
 [ModuleInfo(GroupType = BossModuleInfo.GroupType.Quest, GroupID = 70438, NameID = 12677)]
-public class BakoolJaJa(WorldState ws, Actor primary) : BossModule(ws, primary, new(500, -175), new ArenaBoundsCircle(25))
+public class BakoolJaJa(ModuleInit init) : BossModule(init, new(500, -175), new ArenaBoundsCircle(25))
 {
     protected override bool CheckPull() => true;
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints) => hints.PrioritizeTargetsByOID(OID.Boss);

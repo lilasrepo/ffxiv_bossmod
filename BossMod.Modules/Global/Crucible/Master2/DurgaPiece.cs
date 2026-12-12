@@ -56,6 +56,43 @@ class GroundingJoltLarge(BossModule module) : Components.StandardAOEs(module, AI
 class SpinnerRook(BossModule module) : Components.Adds(module, (uint)OID._Gen_SpinnerRookPiece);
 class Voyage(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_Voyage1, new AOEShapeRect(100, 2));
 class AtomicRay(BossModule module) : Components.RaidwideCast(module, AID._Weaponskill_AtomicRay);
+class DiffusionRay(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_DiffusionRay1, new AOEShapeCone(30, 60.Degrees()));
+class ThermobaricChargeBait(BossModule module) : Components.CastCounter(module, AID._Weaponskill_ThermobaricCharge1)
+{
+    Actor? _target;
+    DateTime _deadline;
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action == WatchedAction)
+        {
+            _target = null;
+            _deadline = default;
+        }
+    }
+
+    public override void DrawArenaForeground(int pcSlot, Actor pc)
+    {
+        if (_target != null)
+            Arena.AddCircle(_target.Position, 40, ArenaColor.Vulnerable);
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (actor == _target)
+            hints.AddForbiddenZone(ShapeDistance.Intersection([.. CurveApprox.Rect(new(20, 0), new(0, 20)).Select(r => ShapeDistance.Circle(Arena.Center + r, 42))]), _deadline);
+    }
+
+    public override void OnEventIcon(Actor actor, uint iconID, ulong targetID)
+    {
+        if ((IconID)iconID == IconID._Gen_Icon_lockon5_t0h)
+        {
+            _target = actor;
+            _deadline = WorldState.FutureTime(5.2f);
+        }
+    }
+}
+class ThermobaricCharge(BossModule module) : Components.KnockbackFromCastTarget(module, AID._Weaponskill_ThermobaricCharge1, 40, true);
 
 class DurgaPieceStates : StateMachineBuilder
 {
@@ -65,11 +102,14 @@ class DurgaPieceStates : StateMachineBuilder
             .ActivateOnEnter<GroundingJoltSmall>()
             .ActivateOnEnter<GroundingJoltLarge>()
             .ActivateOnEnter<SpinnerRook>()
+            .ActivateOnEnter<ThermobaricCharge>()
+            .ActivateOnEnter<ThermobaricChargeBait>()
             .ActivateOnEnter<Voyage>()
-            .ActivateOnEnter<AtomicRay>();
+            .ActivateOnEnter<AtomicRay>()
+            .ActivateOnEnter<DiffusionRay>();
     }
 }
 
 [ModuleInfo(Incomplete = true, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1092, NameID = 14657)]
-public class DurgaPiece(WorldState ws, Actor primary) : BossModule(ws, primary, new(120, 0), new ArenaBoundsSquare(20));
+public class DurgaPiece(ModuleInit init) : BossModule(init, new(120, 0), new ArenaBoundsSquare(20));
 

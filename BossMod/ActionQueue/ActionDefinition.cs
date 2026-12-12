@@ -1,5 +1,4 @@
-﻿using BossMod.BST;
-using System.Reflection;
+﻿using System.Reflection;
 
 namespace BossMod;
 
@@ -67,6 +66,7 @@ public sealed record class ActionDefinition(ActionID ID)
     public delegate bool ConditionDelegate(WorldState ws, Actor player, ActionQueue.Entry action, AIHints hints);
     public delegate Actor? SmartTargetDelegate(WorldState ws, Actor player, Actor? target, AIHints hints);
     public delegate Angle? TransformAngleDelegate(WorldState ws, Actor player, AIHints hints);
+    public delegate float? AdjustedRangeDelegate(WorldState ws, Actor player);
 
     public BitMask AllowedClasses = new(~0ul);
     public int MinLevel;
@@ -88,6 +88,7 @@ public sealed record class ActionDefinition(ActionID ID)
     public ConditionDelegate? AllowExecute; // optional condition, if it returns false, action is not executed
     public SmartTargetDelegate? SmartTarget; // optional target transformation for 'smart targeting' feature
     public TransformAngleDelegate? TransformAngle; // optional facing angle transformation
+    public AdjustedRangeDelegate? GetAdjustedRange;
 
     public float TotalDuration => CastTime > 0 ? CastTime + CastAnimLock : InstantAnimLock;
 
@@ -240,6 +241,17 @@ public sealed class ActionDefinitions
 
         RegisterItem(IDMiscItemGreens, 1.1f);
 
+        // hp restoration pots
+        RegisterItem(new(ActionType.Item, 4551), 1.1f); // potion
+        RegisterItem(new(ActionType.Item, 4552), 1.1f); // hi-potion
+        RegisterItem(new(ActionType.Item, 4553), 1.1f); // mega-potion
+        RegisterItem(new(ActionType.Item, 4554), 1.1f); // x-potion
+        RegisterItem(new(ActionType.Item, 4561), 1.1f); // dusken draught
+        RegisterItem(new(ActionType.Item, 13637), 1.1f); // max-potion
+        RegisterItem(new(ActionType.Item, 23167), 1.1f); // super-potion
+        RegisterItem(new(ActionType.Item, 38956), 1.1f); // hyper-potion
+        RegisterItem(new(ActionType.Item, 47701), 1.1f); // ultra-potion
+
         // special content actions - bozja, deep dungeons, etc
         for (var i = BozjaHolsterID.None + 1; i < BozjaHolsterID.Count; ++i)
             RegisterBozja(i);
@@ -247,6 +259,26 @@ public sealed class ActionDefinitions
             RegisterDeepDungeon(new(ActionType.Pomander, (uint)i));
         for (var i = 1u; i <= 3; i++)
             RegisterDeepDungeon(new(ActionType.Magicite, i));
+
+        // crucible items are weird because 1. the player can carry duplicates and 2. different items have different allowed targets
+        // additionally, XBMItem has no reference to the Action sheet, and since both sets of IDs are contiguous, i'm tempted to say that the correspondence is hardcoded
+        for (var i = CrucibleID.G1BeastPotion; i < CrucibleID.Count; i++)
+        {
+            var aid = new ActionID(ActionType.Crucible, (uint)i);
+
+            // porting-note(api13): Crucible items are game-7.5 content; TC 7.20's Action sheet lacks their rows, and an
+            // unguarded GetRow here throws in the static ctor and kills the whole plugin load.
+            if (_actionsSheet.GetRowOrDefault(CrucibleItemID.GetSpellID(i)) is not { } data)
+                continue;
+
+            var def = new ActionDefinition(aid)
+            {
+                AllowedTargets = SpellAllowedTargets(data),
+                Range = SpellRange(data),
+                InstantAnimLock = 1.1f
+            };
+            Register(aid, def);
+        }
 
         foreach (var act in typeof(EurekaActionID).GetEnumValues())
             if ((uint)act > 0)
@@ -499,60 +531,6 @@ public sealed class ActionDefinitions
         _definitions[aid].MaxChargesOverride.SortByReverse(c => c.Level);
     }
     public void RegisterChargeIncreaseTrait<AID, TraitID>(AID aid, TraitID traitId) where AID : Enum where TraitID : Enum => RegisterChargeIncreaseTrait(ActionID.MakeSpell(aid), (uint)(object)traitId);
-
-    public static readonly BeastmasterAffinity[] TrickAffinity = [
-        BeastmasterAffinity.None,
-        BeastmasterAffinity.Rampant,    // cu sith, cone
-        BeastmasterAffinity.Rampant,    // squirrel, line (in both directions)
-        BeastmasterAffinity.Rampant,    // lamb, line
-        BeastmasterAffinity.Durant,   // pugil, cone
-        BeastmasterAffinity.Rampant,    // opo, circle
-        BeastmasterAffinity.Eldritch, // dodo, cone
-        BeastmasterAffinity.Eldritch, // coblyn, ST
-        BeastmasterAffinity.Rampant,    // diremite, ST
-        BeastmasterAffinity.Durant,   // megacrab, circle
-        BeastmasterAffinity.Volant,  // wespe, ST (poison)
-        BeastmasterAffinity.Volant,  // vulture, cone
-        BeastmasterAffinity.Rampant,    // mandragora, ST
-        BeastmasterAffinity.Eldritch, // geshunpest, circle
-        BeastmasterAffinity.Rampant,    // puk, circle
-        BeastmasterAffinity.Durant,   // crab, cone
-        BeastmasterAffinity.Durant,   // mantis, ST
-        BeastmasterAffinity.Eldritch, // slime, ST (lifesteal)
-        BeastmasterAffinity.Durant,   // dullahan, cone
-        BeastmasterAffinity.Volant,  // bat, ST (lifesteal)
-        BeastmasterAffinity.Volant,  // flytrap, cone (poison)
-        BeastmasterAffinity.Durant,   // ziz, cone
-        BeastmasterAffinity.Rampant,    // cactuar, line
-        BeastmasterAffinity.Eldritch, // golem, cone
-        BeastmasterAffinity.Durant,   // apkallu, ST
-        BeastmasterAffinity.Eldritch, // turtle, circle
-        BeastmasterAffinity.Rampant,    // buffalo, cone
-        BeastmasterAffinity.Durant,   // uragnite, cone
-        BeastmasterAffinity.Eldritch, // worm, cone
-        BeastmasterAffinity.Rampant,    // spriggan, cone
-        BeastmasterAffinity.Rampant,    // goob, line
-        BeastmasterAffinity.Eldritch, // gigantoad, circle
-        BeastmasterAffinity.Volant,  // colibri, ST
-        BeastmasterAffinity.Eldritch, // coeurl, ST
-        BeastmasterAffinity.Durant,   // raptor, cone
-        BeastmasterAffinity.Rampant,    // drake, cone
-        BeastmasterAffinity.Eldritch, // treant, circle
-        BeastmasterAffinity.Rampant,    // antling, ST
-        BeastmasterAffinity.Rampant,    // chimera, cone
-        BeastmasterAffinity.Rampant,    // morbol, line
-        BeastmasterAffinity.Volant,  // ghost, cone
-        BeastmasterAffinity.Durant,   // salamander, cone
-        BeastmasterAffinity.Durant,   // cobra, ST (poison)
-        BeastmasterAffinity.Durant,   // hydra, ST
-        BeastmasterAffinity.Volant,  // damselfly, circle
-        BeastmasterAffinity.Eldritch, // rotting goob, ST
-        BeastmasterAffinity.Volant,  // zu, circle
-        BeastmasterAffinity.Durant,   // ice golem, cone
-        BeastmasterAffinity.Durant,   // karlabos, ST
-        BeastmasterAffinity.Eldritch, // rafflesia, circle
-        BeastmasterAffinity.Eldritch, // behemoth, cone
-    ];
 }
 
 public abstract class Defs

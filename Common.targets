@@ -2,7 +2,7 @@
 <Project>
   <!-- TC port (api13 / net9): upstream builds the pack projects with the Dalamud project SDK (net10) and a
        sibling FFXIVClientStructs checkout (LocalCS). Here the SDK-implicit properties and the Dalamud
-       reference block are spelled out against TC_ok/_dalamud_api13 so Microsoft.NET.Sdk can build them. -->
+       reference block are spelled out against ref/_dalamud_api13 so Microsoft.NET.Sdk can build them. -->
   <ItemGroup>
     <Using Include="System" />
     <Using Include="System.Collections" />
@@ -21,7 +21,7 @@
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
-    <DalamudLibPath>$(MSBuildThisFileDirectory)..\..\TC_ok\_dalamud_api13\</DalamudLibPath>
+    <DalamudLibPath>$(MSBuildThisFileDirectory)..\..\ref\_dalamud_api13\</DalamudLibPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

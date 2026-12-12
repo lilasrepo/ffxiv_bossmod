@@ -18,7 +18,7 @@ public enum AID : uint
 
 class SalivousSnap(BossModule module) : Components.SingleTargetCast(module, AID.SalivousSnap);
 class ToxicVomit(BossModule module) : Components.StandardAOEs(module, AID.ToxicVomitAOE, new AOEShapeCircle(2));
-class Burst(BossModule module) : Components.StandardAOEs(module, AID.Burst, new AOEShapeCircle(10), 4);
+class Burst(BossModule module) : Components.StandardAOEs(module, AID.Burst, new AOEShapeCircle(10), 3);
 class DragonBreath(BossModule module) : Components.StandardAOEs(module, AID.DragonBreath, new AOEShapeRect(30, 4));
 
 class D074AiatarStates : StateMachineBuilder
@@ -34,4 +34,4 @@ class D074AiatarStates : StateMachineBuilder
 }
 
 [ModuleInfo(GroupType = BossModuleInfo.GroupType.CFC, GroupID = 8, NameID = 1279)]
-public class D074Aiatar(WorldState ws, Actor primary) : BossModule(ws, primary, new(-25, -235), new ArenaBoundsCircle(20));
+public class D074Aiatar(ModuleInit init) : BossModule(init, new(-25, -235), new ArenaBoundsCircle(20));

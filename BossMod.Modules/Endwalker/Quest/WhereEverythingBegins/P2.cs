@@ -27,14 +27,7 @@ class RottenRampage(BossModule module) : Components.StandardAOEs(module, AID.Rot
 class BlightedSwathe(BossModule module) : Components.StandardAOEs(module, AID.BlightedSwathe, new AOEShapeCone(40, 90.Degrees()));
 class BlightedSweep(BossModule module) : Components.StandardAOEs(module, AID.BlightedSweep, new AOEShapeCone(40, 90.Degrees()));
 class BlightedBuffet(BossModule module) : Components.StandardAOEs(module, AID.BlightedBuffet, new AOEShapeCircle(9));
-class VacuumWave(BossModule module) : Components.KnockbackFromCastTarget(module, AID.VacuumWave, 5)
-{
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        foreach (var c in Casters)
-            hints.AddForbiddenZone(new AOEShapeDonut(13, 60), c.Position, activation: Module.CastFinishAt(c.CastInfo));
-    }
-}
+class VacuumWave(BossModule module) : Components.KnockbackFromCastTarget(module, AID.VacuumWave, 5);
 class VoidQuakeIII(BossModule module) : Components.StandardAOEs(module, AID.VoidQuakeIII, new AOEShapeCross(40, 5));
 class DeathWall(BossModule module) : Components.GenericAOEs(module, AID.CursedNoise)
 {
@@ -114,7 +107,7 @@ public class ScarmiglioneStates : StateMachineBuilder
 }
 
 [ModuleInfo(GroupType = BossModuleInfo.GroupType.Quest, GroupID = 70130, NameID = 11407)]
-public class Scarmiglione(WorldState ws, Actor primary) : BossModule(ws, primary, new(0, -148), new ArenaBoundsCircle(19.5f))
+public class Scarmiglione(ModuleInit init) : BossModule(init, new(0, -148), new ArenaBoundsCircle(19.5f))
 {
     protected override void CalculateModuleAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {

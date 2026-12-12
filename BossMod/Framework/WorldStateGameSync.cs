@@ -28,6 +28,7 @@ sealed class WorldStateGameSync : IWorldStateGameSync
 
     private readonly WorldState _ws;
     private readonly ActionManagerEx _amex;
+    private readonly Network.PingTracker _ping;
     private readonly DateTime _startTime;
     private readonly long _startQPC;
 
@@ -100,10 +101,11 @@ sealed class WorldStateGameSync : IWorldStateGameSync
 
     private readonly Hook<ActionManager.Delegates.GetActionInRangeOrLoS> _getActionInRangeOrLoSHook;
 
-    public unsafe WorldStateGameSync(WorldState ws, ActionManagerEx amex)
+    public unsafe WorldStateGameSync(WorldState ws, ActionManagerEx amex, Network.PingTracker ping)
     {
         _ws = ws;
         _amex = amex;
+        _ping = ping;
         _startTime = DateTime.Now;
         _startQPC = Framework.Instance()->PerformanceCounterValue;
         _interceptor.ServerIPCReceived += ServerIPCReceived;
@@ -294,10 +296,13 @@ sealed class WorldStateGameSync : IWorldStateGameSync
         if (_ws.IsPvPArea != isPVP)
             _ws.Execute(new WorldState.OpPvPArea(isPVP));
 
-        var proxy = fwk->NetworkModuleProxy->ReceiverCallback;
         var scramble = Network.IDScramble.Get();
         if (_ws.Network.IDScramble != scramble)
             _ws.Execute(new NetworkState.OpIDScramble(scramble));
+
+        var rtt = _ping.LastRTT;
+        if (_ws.Network.LastRTT != rtt)
+            _ws.Execute(new NetworkState.OpRTT(rtt));
 
         foreach (var op in _globalOps)
         {
@@ -607,6 +612,12 @@ sealed class WorldStateGameSync : IWorldStateGameSync
         var lb = LimitBreakController.Instance();
         if (_ws.Party.LimitBreakCur != lb->CurrentUnits || _ws.Party.LimitBreakMax != lb->BarUnits)
             _ws.Execute(new PartyState.OpLimitBreakChange(lb->CurrentUnits, lb->BarUnits));
+
+        // update player's alliance letter (A-F)
+        var alliance = AllianceLetter.None;
+        // B1(api13): GroupManager.Group.GetAllianceGroupIndexBySlot is absent from FFXIVClientStructs 6966; alliance letter stays None
+        if (_ws.Party.Alliance != alliance)
+            _ws.Execute(new PartyState.OpAllianceChange(alliance));
     }
 
     // returns player contentID
@@ -860,14 +871,14 @@ sealed class WorldStateGameSync : IWorldStateGameSync
 
         // TODO(api13): ActionManager.BeastmasterPets (7.5 job) does not exist in CS 6966 (TC game 7.20); BeastmasterBeasts stays empty
         //if (!MemoryExtensions.SequenceEqual(_ws.Client.BeastmasterBeasts.AsSpan(), actionManager->BeastmasterPets))
-        //    _ws.Execute(new ClientState.OpBeastmasterBeastsChanged(actionManager->BeastmasterPets.ToArray()));
+        //    _ws.Execute(new ClientState.OpBeastmasterBeastsChange(actionManager->BeastmasterPets.ToArray()));
 
         var levels = uiState->PlayerState.ClassJobLevels;
         if (!MemoryExtensions.SequenceEqual(_ws.Client.ClassJobLevels.AsSpan(), levels))
             _ws.Execute(new ClientState.OpClassJobLevelsChange(levels.ToArray()));
 
         var curFate = FateManager.Instance()->CurrentFate;
-        ClientState.Fate activeFate = curFate != null ? new(curFate->FateId, curFate->Location, curFate->Radius, curFate->Progress, curFate->HandInCount, Utils.ReadField<uint>(curFate, 0x14)) : default;
+        ClientState.Fate activeFate = curFate != null ? new(curFate->FateId, curFate->Location, curFate->Radius, curFate->Progress, curFate->HandInCount, curFate->ObjectiveNpc) : default;
         if (_ws.Client.ActiveFate != activeFate)
             _ws.Execute(new ClientState.OpActiveFateChange(activeFate));
 

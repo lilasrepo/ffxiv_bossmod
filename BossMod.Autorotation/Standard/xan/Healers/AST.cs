@@ -52,7 +52,7 @@ public sealed class AST(RotationModuleManager manager, Actor player) : Castxan<A
 
         var gauge = World.Client.GetGauge<AstrologianGauge>();
 
-        Cards = gauge.CurrentCards;
+        Cards = gauge.CurrentCards; // porting-note(api13): CS 6966 exposes the card array, not Card1..3
         Arcana = gauge.CurrentArcana;
 
         LightspeedLeft = StatusLeft(SID.Lightspeed);

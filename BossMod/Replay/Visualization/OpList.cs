@@ -117,6 +117,7 @@ class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Info? modu
             ActorState.OpVisibility => false,
             ActorState.OpEffectResult => false,
             PartyState.OpLimitBreakChange => false,
+            PartyState.OpAllianceChange => false,
             ClientState.OpActionRequest => false,
             ClientState.OpForcedMovementDirectionChange => false,
             ClientState.OpActiveCompanionChange => false,
@@ -174,7 +175,8 @@ class OpList(Replay replay, Replay.Encounter? enc, BossModuleRegistry.Info? modu
             ClientState.OpBozjaHolsterChange op => $"Player bozja holster change: {string.Join(", ", op.Contents.Select(e => $"{e.count}x {e.entry}"))}",
             ClientState.OpPlayerStatsChange op => $"Player stats: sks={op.Value.SkillSpeed}, sps={op.Value.SpellSpeed}, haste={op.Value.Haste}",
             ClientState.OpBlueMageSpellsChange op => $"Player BLU spellbook: {string.Join(", ", op.Values.Select(v => new ActionID(ActionType.Spell, v)))}",
-            ClientState.OpBeastmasterBeastsChanged op => $"Player BST horns: {string.Join(", ", op.Values)}", // TODO(api13): api13 Lumina XBMPet has no Pet-link column (Unknown4); print raw ids
+            ClientState.OpBeastmasterBeastsChange op => $"Player BST horns: {string.Join(", ", op.Values)}", // TODO(api13): api13 Lumina XBMPet has no Pet-link column (Unknown4); print raw ids
+            ClientState.OpCrucibleInventoryChange op => $"Crucible inventory: [{string.Join(", ", op.Values)}]", // TODO(api13): api13 Lumina XBMItem has no name column; print raw ids
             ClientState.OpClassJobLevelsChange op => $"Player levels: {string.Join(", ", op.Values)}",
             ClientState.OpActiveFateChange op => $"FATE: {op.Value.ID} '{Service.LuminaRow<Lumina.Excel.Sheets.Fate>(op.Value.ID)?.Name}' {op.Value.Progress}%",
             ClientState.OpActivePetChange op => $"Player pet: {ActorString(op.Value.InstanceID, op.Timestamp)}",

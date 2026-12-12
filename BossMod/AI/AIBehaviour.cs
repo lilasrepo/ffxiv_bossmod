@@ -138,14 +138,14 @@ sealed class AIBehaviour(AIController ctrl, RotationModuleManager autorot) : IDi
         {
             autorot.Hints.GoalZones.Clear();
             autorot.Hints.GoalZones.Add(autorot.Hints.GoalSingleTarget(forceDestination, player, WorldState.Actors, forceDestinationRange));
-            return NavigationDecision.Build(_naviCtx, WorldState.CurrentTime, autorot.Hints, player.Position);
+            return NavigationDecision.Build(_naviCtx, WorldState.CurrentTime, autorot.Hints, player.Position, 6, WorldState.Network.LastRTT, 0); // porting-note(api13): upstream made playerSpeed/rtt/cushion required; 6 and 0 were the old defaults
         }
 
         // TODO: remove this once all rotation modules are fixed
         if (autorot.Hints.GoalZones.Count == 0 && targeting.Target != null)
             autorot.Hints.GoalZones.Add(autorot.Hints.GoalSingleTarget(targeting.Target.Actor, targeting.PreferredPosition, player, WorldState.Actors, targeting.PreferredRange));
 
-        return NavigationDecision.Build(_naviCtx, WorldState.CurrentTime, autorot.Hints, player.Position);
+        return NavigationDecision.Build(_naviCtx, WorldState.CurrentTime, autorot.Hints, player.Position, 6, WorldState.Network.LastRTT, 0); // porting-note(api13): upstream made playerSpeed/rtt/cushion required; 6 and 0 were the old defaults
     }
 
     private void FocusMaster(Actor master)

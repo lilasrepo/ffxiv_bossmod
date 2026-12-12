@@ -345,6 +345,7 @@ public sealed class ReplayParserLog : IDisposable
             [new("PAR-"u8)] = ParsePartyLeave, // legacy (up to v3)
             [new("PAR!"u8)] = ParsePartyModify, // legacy (up to v3)
             [new("LB  "u8)] = ParsePartyLimitBreak,
+            [new("ALGI"u8)] = ParsePartyAlliance,
             [new("CLAR"u8)] = ParseClientActionRequest,
             [new("CLRJ"u8)] = ParseClientActionReject,
             [new("CDN+"u8)] = () => ParseClientCountdown(true),
@@ -360,6 +361,7 @@ public sealed class ReplayParserLog : IDisposable
             [new("CLBH"u8)] = ParseClientBozjaHolster,
             [new("CBLU"u8)] = ParseClientBlueMageSpells,
             [new("CBST"u8)] = ParseClientBeastmasterBeasts,
+            [new("CCRU"u8)] = ParseClientCrucibleInventory,
             [new("CLVL"u8)] = ParseClientClassJobLevels,
             [new("CLAF"u8)] = ParseClientActiveFate,
             [new("CPET"u8)] = ParseClientActivePet,
@@ -381,6 +383,7 @@ public sealed class ReplayParserLog : IDisposable
             [new("IPCI"u8)] = ParseNetworkLegacyIDScramble,
             [new("IPCX"u8)] = ParseNetworkIDScramble,
             [new("IPCS"u8)] = ParseNetworkServerIPC,
+            [new("RTT "u8)] = ParseNetworkRTT,
         };
     }
 
@@ -688,6 +691,7 @@ public sealed class ReplayParserLog : IDisposable
     }
     private PartyState.OpModify ParsePartyLeave() => new(_input.ReadInt(), new(0, 0, false));
     private PartyState.OpLimitBreakChange ParsePartyLimitBreak() => new(_input.ReadInt(), _input.ReadInt());
+    private PartyState.OpAllianceChange ParsePartyAlliance() => new((AllianceLetter)_input.ReadInt());
 
     private ClientState.OpActionRequest ParseClientActionRequest()
     {
@@ -770,12 +774,21 @@ public sealed class ReplayParserLog : IDisposable
         return new(contents);
     }
 
-    private ClientState.OpBeastmasterBeastsChanged ParseClientBeastmasterBeasts()
+    private ClientState.OpBeastmasterBeastsChange ParseClientBeastmasterBeasts()
     {
         var contents = new byte[ClientState.NumBeastmasterBeasts];
         var count = _input.ReadByte(false);
         for (var i = 0; i < count; i++)
             contents[i] = _input.ReadByte(false);
+        return new(contents);
+    }
+
+    private ClientState.OpCrucibleInventoryChange ParseClientCrucibleInventory()
+    {
+        var contents = new ushort[ClientState.NumCrucibleSlots];
+        var count = _input.ReadByte(false);
+        for (var i = 0; i < count; i++)
+            contents[i] = _input.ReadUShort(false);
         return new(contents);
     }
 
@@ -846,6 +859,7 @@ public sealed class ReplayParserLog : IDisposable
     private NetworkState.OpLegacyIDScramble ParseNetworkLegacyIDScramble() => new(_input.ReadUInt(false));
     private NetworkState.OpIDScramble ParseNetworkIDScramble() => new(new(_input.ReadUInt(false), _input.ReadUInt(false), _input.ReadUInt(false), _input.ReadUInt(false), _input.ReadUInt(false)));
     private NetworkState.OpServerIPC ParseNetworkServerIPC() => new(new((Network.ServerIPC.PacketID)_input.ReadInt(), _input.ReadUShort(false), _input.ReadUInt(false), _input.ReadUInt(true), new(_input.ReadLong()), _input.ReadBytes()));
+    private NetworkState.OpRTT ParseNetworkRTT() => new(_input.ReadFloat());
 
     private ActorHPMP ReadActorHPMP()
     {

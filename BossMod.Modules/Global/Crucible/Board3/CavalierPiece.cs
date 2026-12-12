@@ -22,6 +22,9 @@ public enum AID : uint
     _Weaponskill_Menace = 48463, // 4C8F->self, 5.4+0.6s cast, single-target
     _Weaponskill_Menace1 = 48464, // Helper->self, 6.0s cast, range 20 circle
     _Weaponskill_CrushingBlade = 48471, // Boss->player, 5.0s cast, single-target
+    _Weaponskill_Valfodr = 48461, // _Gen_FeintedCavalierPiece->self, 5.6+0.4s cast, single-target
+    _Weaponskill_Valfodr1 = 48462, // Helper->self, 6.0s cast, range 60 width 8 rect
+    _Weaponskill_SoulDouse = 50693, // _Gen_BoneBishop->self, 5.0s cast, range 60 circle
 }
 
 public enum IconID : uint
@@ -34,8 +37,15 @@ public enum TetherID : uint
     _Gen_Tether_chn_m0237_yami_x2 = 398, // 4C92->Boss
 }
 
-// TODO prio: adds enrage after a set time which gives DD, plus if they all die at once, you get 5 valfodrs which fills the whole arena
-class BoneBishop(BossModule module) : Components.Adds(module, (uint)OID._Gen_BoneBishop, 1);
+class BoneBishop(BossModule module) : ProximityAdds(module, OID._Gen_BoneBishop);
+class SoulDouse(BossModule module) : Components.CastHint(module, AID._Weaponskill_SoulDouse, "Kill bishop before enrage!")
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        foreach (var c in Casters)
+            hints.SetPriority(c, 1);
+    }
+}
 class Steelripper(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_Steelripper1, new AOEShapeCone(60, 65.Degrees()));
 class Menace(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_Menace1, 20);
 class CrushingBlade(BossModule module) : Components.Knockback(module, AID._Weaponskill_CrushingBlade)
@@ -68,21 +78,9 @@ class CrushingBlade(BossModule module) : Components.Knockback(module, AID._Weapo
             Casters.Remove(caster);
         }
     }
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        foreach (var src in Sources(slot, actor))
-        {
-            var origin = src.Origin;
-            var ctr = Arena.Center;
-            hints.AddForbiddenZone(Sdf.Discrete(p =>
-            {
-                var dir = (p - origin).Normalized() * 15;
-                return !(p + dir).AlmostEqual(ctr, 20);
-            }), src.Activation);
-        }
-    }
 }
+
+class Valfodr(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_Valfodr1, new AOEShapeRect(60, 4));
 
 class CavalierPieceStates : StateMachineBuilder
 {
@@ -90,12 +88,14 @@ class CavalierPieceStates : StateMachineBuilder
     {
         TrivialPhase()
             .ActivateOnEnter<BoneBishop>()
+            .ActivateOnEnter<SoulDouse>()
             .ActivateOnEnter<Steelripper>()
             .ActivateOnEnter<Menace>()
-            .ActivateOnEnter<CrushingBlade>();
+            .ActivateOnEnter<CrushingBlade>()
+            .ActivateOnEnter<Valfodr>();
     }
 }
 
 [ModuleInfo(Incomplete = true, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1090, NameID = 14564)]
-public class CavalierPiece(WorldState ws, Actor primary) : BossModule(ws, primary, new(120, 0), new ArenaBoundsSquare(20));
+public class CavalierPiece(ModuleInit init) : BossModule(init, new(120, 0), new ArenaBoundsSquare(20));
 

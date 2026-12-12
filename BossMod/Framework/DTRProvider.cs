@@ -47,9 +47,9 @@ internal sealed class DTRProvider : IDisposable
 
     public void Update()
     {
-        _autorotationEntry.Shown = _mgr.Config.ShowDTR != AutorotationConfig.DtrStatus.None;
+        _autorotationEntry.Shown = _mgr.Config.ShowDTR != DtrConfig.DtrStatus.None;
         var (icon, name) = _mgr.Presets.Count == 0 ? (BitmapFontIcon.SwordSheathed, "Idle") : _mgr.IsForceDisabled ? (BitmapFontIcon.SwordSheathed, "Disabled") : (BitmapFontIcon.SwordUnsheathed, string.Join(", ", _mgr.PresetNames));
-        Payload prefix = _mgr.Config.ShowDTR == AutorotationConfig.DtrStatus.TextOnly ? new TextPayload("vbm: ") : new IconPayload(icon);
+        Payload prefix = _mgr.Config.ShowDTR == DtrConfig.DtrStatus.TextOnly ? new TextPayload("vbm: ") : new IconPayload(icon);
         _autorotationEntry.Text = new SeString(prefix, new TextPayload(name));
 
         _aiEntry.Shown = _aiConfig.ShowDTR;

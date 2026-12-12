@@ -104,7 +104,7 @@ public sealed class Plugin : IDalamudPlugin
         _hintsBuilder = new(_ws, _bossmod, _zonemod);
         _movementOverride = new(dalamud);
         _amex = new(_ws, _hints, _movementOverride);
-        _wsSync = new(_ws, _amex);
+        _wsSync = new(_ws, _amex, new Network.PingTracker(Service.Logger)); // porting-note(api13): tracker is never Run() on TC, so LastRTT stays 0 (see PingTracker.Fetch)
         _rotation = new(_rotationDB, _bossmod, _hints);
         _ai = new(_rotation, _amex, _movementOverride);
         _ipc = new(_rotation, _hintsBuilder.Obstacles);

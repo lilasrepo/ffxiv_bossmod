@@ -70,6 +70,7 @@ public sealed unsafe class ActionManagerEx : IAmex
     private readonly HookAddress<PublicContentBozja.Delegates.UseFromHolster> _useBozjaFromHolsterDirectorHook;
     private readonly HookAddress<InstanceContentDeepDungeon.Delegates.UsePomander> _usePomanderHook;
     private readonly HookAddress<InstanceContentDeepDungeon.Delegates.UseStone> _useStoneHook;
+    // TODO(api13): Crucible (game 7.5 content) -- InstanceContentCrucibleOfTheUnbroken is absent from FFXIVClientStructs 6966; the crucible item hook is not installed.
     private readonly HookAddress<ActionEffectHandler.Delegates.Receive> _processPacketActionEffectHook;
     private readonly HookAddress<AutoAttackState.Delegates.SetImpl> _setAutoAttackStateHook;
 
@@ -377,6 +378,9 @@ public sealed unsafe class ActionManagerEx : IAmex
             case ActionType.Magicite:
                 UseStoneNative(action);
                 return true;
+            case ActionType.Crucible:
+                UseCrucibleItemNative(action, targetId);
+                return true;
 
             default:
                 // fall back to UAL hook for everything not covered explicitly
@@ -543,21 +547,9 @@ public sealed unsafe class ActionManagerEx : IAmex
         (ulong, Vector3?) getAreaTarget() => targetOverridden ? (targetId, null) :
             (Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget ? targetId : 0xE0000000, Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtCursor ? GetWorldPosUnderCursor() : null);
 
-        ulong findNearestTarget()
-        {
-            if (Framework.Instance()->SystemConfig.GetConfigOption((uint)ConfigOption.AutoNearestTarget)->Value.UInt == 1)
-            {
-                _autoSelectTarget(targetSystem);
-                if (targetSystem->Target != null)
-                    return targetSystem->Target->GetGameObjectId();
-            }
-
-            return 0xE0000000;
-        }
-
         // note: current implementation introduces slight input lag (on button press, next autorotation update will pick state updates, which will be executed on next action manager update)
         var canManualQueue = mode == ActionManager.UseActionMode.None || mode == ActionManager.UseActionMode.Macro && MacroCapture;
-        if (canManualQueue && action.Type is ActionType.Spell or ActionType.Item && _manualQueue.Push(action, targetId, GetAdjustedCastTime(action) * 0.001f, !targetOverridden, getAreaTarget, findNearestTarget))
+        if (canManualQueue && action.Type is ActionType.Spell or ActionType.Item && _manualQueue.Push(action, targetId, GetAdjustedCastTime(action) * 0.001f, !targetOverridden, getAreaTarget, AutotargetNative))
             return false;
 
         var areaTargeted = false;
@@ -569,6 +561,19 @@ public sealed unsafe class ActionManagerEx : IAmex
         if (areaTargeted && Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget)
             self->AreaTargetingExecuteAtObject = targetId;
         return res;
+    }
+
+    private ulong AutotargetNative()
+    {
+        var targetSystem = TargetSystem.Instance();
+        if (Framework.Instance()->SystemConfig.GetConfigOption((uint)ConfigOption.AutoNearestTarget)->Value.UInt == 1)
+        {
+            _autoSelectTarget(targetSystem);
+            if (targetSystem->Target != null)
+                return targetSystem->Target->GetGameObjectId();
+        }
+
+        return 0xE0000000;
     }
 
     private bool UseActionLocationDetour(ActionManager* self, CSActionType actionType, uint actionId, ulong targetId, Vector3* location, uint extraParam, byte a7)
@@ -674,6 +679,11 @@ public sealed unsafe class ActionManagerEx : IAmex
             _inst->AnimationLock = 2.1f;
             HandleActionRequest(action, 0, 0xE0000000, default, prevRot, GetPlayerRotation());
         }
+    }
+
+    // TODO(api13): Crucible (game 7.5 content) -- InstanceContentCrucibleOfTheUnbroken is absent from FFXIVClientStructs 6966 (see the hook field above); queued crucible items are dropped.
+    private void UseCrucibleItemNative(ActionID item, ulong targetId)
+    {
     }
 
     private void ProcessPacketActionEffectDetour(uint casterID, Character* casterObj, Vector3* targetPos, ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)

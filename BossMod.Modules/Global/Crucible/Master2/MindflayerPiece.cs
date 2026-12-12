@@ -115,13 +115,26 @@ class MyconidPiece(BossModule module) : Components.Adds(module, (uint)OID._Gen_M
             else
             {
                 target.ShouldBeTargeted = true;
-                target.ShouldBeTanked = true;
+                target.PreferProvoking = true;
             }
         }
     }
 }
 
-class Shroombed(BossModule module) : Components.Voidzone(module, 6, OID._Gen_Shroombed);
+class Shroombed(BossModule module) : Components.Voidzone(module, 6, OID._Gen_Shroombed)
+{
+    public override void AddHints(int slot, Actor actor, TextHints hints)
+    {
+        if (actor.FindStatus(BST.SID.PoisonResistanceUp) == null)
+            base.AddHints(slot, actor, hints);
+    }
+
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        if (actor.FindStatus(BST.SID.PoisonResistanceUp) == null)
+            base.AddAIHints(slot, actor, assignment, hints);
+    }
+}
 
 class SporeSpillPre(BossModule module) : Components.GenericAOEs(module, AID._Weaponskill_SporeSpill)
 {
@@ -179,5 +192,5 @@ class MindflayerPieceStates : StateMachineBuilder
 }
 
 [ModuleInfo(Incomplete = true, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1092, NameID = 14633)]
-public class MindflayerPiece(WorldState ws, Actor primary) : BossModule(ws, primary, new(120, 0), new ArenaBoundsSquare(20));
+public class MindflayerPiece(ModuleInit init) : BossModule(init, new(120, 0), new ArenaBoundsSquare(20));
 
