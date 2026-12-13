@@ -53,7 +53,7 @@ public static class UIStrategyValue
         if (value is StrategyValueTrack tr)
         {
             modified |= DrawEditorTrackOption(tr, cfg, level);
-            modified |= ImGui.InputText("Comment", ref value.Comment, 512);
+            modified |= ImGui.InputText(TcLoc.L("Comment"), ref value.Comment, 512);
             modified |= DrawEditorPriority(tr);
             modified |= DrawEditorTarget(tr, cfg.Options[tr.Option].SupportedTargets, moduleInfo);
         }
@@ -88,7 +88,7 @@ public static class UIStrategyValue
     {
         var modified = false;
         var overridePriority = !float.IsNaN(value.PriorityOverride);
-        if (ImGui.Checkbox("Override priority", ref overridePriority))
+        if (ImGui.Checkbox(TcLoc.L("Override priority"), ref overridePriority))
         {
             modified = true;
             value.PriorityOverride = overridePriority ? ActionQueue.Priority.Low : float.NaN;
@@ -149,7 +149,7 @@ public static class UIStrategyValue
     public static bool DrawEditorTarget(StrategyValueTrack value, ActionTargets supportedTargets, BossModuleRegistry.Info? moduleInfo)
     {
         var modified = false;
-        using (var combo = ImRaii.Combo("Target", value.Target.ToString()))
+        using (var combo = ImRaii.Combo(TcLoc.L("Target"), value.Target.ToString()))
         {
             if (combo)
             {
@@ -188,7 +188,7 @@ public static class UIStrategyValue
                 if (moduleInfo?.ObjectIDType != null)
                 {
                     var v = (Enum)Enum.ToObject(moduleInfo.ObjectIDType, (uint)value.TargetParam);
-                    if (UICombo.Enum("OID", ref v))
+                    if (UICombo.Enum(TcLoc.T("OID"), ref v))
                     {
                         value.TargetParam = (int)(uint)(object)v;
                         modified = true;
@@ -197,7 +197,7 @@ public static class UIStrategyValue
                 break;
             case StrategyTarget.PointWaymark:
                 var wm = (Waymark)value.TargetParam;
-                if (UICombo.Enum("Waymark", ref wm))
+                if (UICombo.Enum(TcLoc.T("Waymark"), ref wm))
                 {
                     value.TargetParam = (int)wm;
                     modified = true;
@@ -209,15 +209,15 @@ public static class UIStrategyValue
         {
             if (value.Target == StrategyTarget.PointAbsolute)
             {
-                modified |= ImGui.InputFloat("X", ref value.Offset1);
-                modified |= ImGui.InputFloat("Z", ref value.Offset2);
+                modified |= ImGui.InputFloat(TcLoc.L("X"), ref value.Offset1);
+                modified |= ImGui.InputFloat(TcLoc.L("Z"), ref value.Offset2);
             }
             else
             {
-                modified |= ImGui.DragFloat("Offset", ref value.Offset1, 0.1f, 0, 30);
-                modified |= ImGui.DragFloat("Direction", ref value.Offset2, 1, -180, 180);
+                modified |= ImGui.DragFloat(TcLoc.L("Offset"), ref value.Offset1, 0.1f, 0, 30);
+                modified |= ImGui.DragFloat(TcLoc.L("Direction"), ref value.Offset2, 1, -180, 180);
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip($"In degrees; 0 is south, increases CCW (so 90 is E, 180 is N, -90 is W)");
+                    ImGui.SetTooltip(TcLoc.T($"In degrees; 0 is south, increases CCW (so 90 is E, 180 is N, -90 is W)"));
             }
         }
 
@@ -406,7 +406,7 @@ public class FakeFloatRenderer : TrackRenderer
                 modified = true;
             }
         }
-        if (ImGui.Checkbox("Stay on edge of hitbox", ref isOnHitbox))
+        if (ImGui.Checkbox(TcLoc.L("Stay on edge of hitbox"), ref isOnHitbox))
         {
             value.Option = isOnHitbox ? 0 : 1;
             modified = true;

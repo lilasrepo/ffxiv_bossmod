@@ -30,11 +30,11 @@ class AIMigrationNotice : ChangelogNotice
     public override void Draw()
     {
         var link = "https://github.com/awgil/ffxiv_bossmod/wiki/AI-Migration-guide";
-        ImGui.TextUnformatted("AI is dead, long live AI!");
-        Bullet("AI feature is now deprecated and will be removed in one of the future versions.");
-        Bullet("The replacement is simple and much more flexible and powerful.");
-        Bullet($"See wiki ({link}) for details.");
-        if (ImGui.Button("Open wiki"))
+        ImGui.TextUnformatted(TcLoc.T("AI is dead, long live AI!"));
+        Bullet(TcLoc.T("AI feature is now deprecated and will be removed in one of the future versions."));
+        Bullet(TcLoc.T("The replacement is simple and much more flexible and powerful."));
+        Bullet(TcLoc.T($"See wiki ({link}) for details."));
+        if (ImGui.Button(TcLoc.L("Open wiki")))
         {
             try
             {
@@ -54,9 +54,9 @@ class MultiPresetNotice : ChangelogNotice
 
     public override void Draw()
     {
-        ImGui.TextWrapped("You can now enable multiple presets at once.");
-        Bullet("A new built-in preset has been added - VBM AI. This provides the same functionality as the legacy AI feature. It will try to dodge AOEs and automatically target enemies.");
-        Bullet("The existing /vbm ar commands have unchanged behavior. For example, /vbm ar set <preset> will enable the given preset and disable all others. To use multi-preset functionality, you can use the new subcommands 'activate', 'deactivate', and 'togglemulti'.");
+        ImGui.TextWrapped(TcLoc.T("You can now enable multiple presets at once."));
+        Bullet(TcLoc.T("A new built-in preset has been added - VBM AI. This provides the same functionality as the legacy AI feature. It will try to dodge AOEs and automatically target enemies."));
+        Bullet(TcLoc.T("The existing /vbm ar commands have unchanged behavior. For example, /vbm ar set <preset> will enable the given preset and disable all others. To use multi-preset functionality, you can use the new subcommands 'activate', 'deactivate', and 'togglemulti'."));
     }
 }
 
@@ -66,7 +66,7 @@ class DashSafetyNotice : ChangelogNotice
 
     public override void Draw()
     {
-        ImGui.TextWrapped($"The option \"Try to prevent dashing into AOEs\" is now enabled by default. You can disable it in Settings -> Action Tweaks.");
+        ImGui.TextWrapped(TcLoc.T($"The option \"Try to prevent dashing into AOEs\" is now enabled by default. You can disable it in Settings -> Action Tweaks."));
     }
 }
 
@@ -77,10 +77,10 @@ class AIMigrationNotice2 : ChangelogNotice
     public override void Draw()
     {
         var link = "https://github.com/awgil/ffxiv_bossmod/wiki/AI-Migration-guide";
-        ImGui.TextWrapped("Legacy AI has been replaced by VBM AI.");
-        Bullet("If you're a legacy AI user, you don't need to do anything! The existing AI interface has been retained for compatibility.");
-        Bullet($"For more information, see {link}.");
-        if (ImGui.Button("Open wiki"))
+        ImGui.TextWrapped(TcLoc.T("Legacy AI has been replaced by VBM AI."));
+        Bullet(TcLoc.T("If you're a legacy AI user, you don't need to do anything! The existing AI interface has been retained for compatibility."));
+        Bullet(TcLoc.T($"For more information, see {link}."));
+        if (ImGui.Button(TcLoc.L("Open wiki")))
         {
             try
             {
@@ -100,7 +100,7 @@ class SmartRotationNotice : ChangelogNotice
 
     public override void Draw()
     {
-        ImGui.TextWrapped("'Smart character orientation' has been changed to be enabled by default. You can disable it in Settings -> Action Tweaks.");
+        ImGui.TextWrapped(TcLoc.T("'Smart character orientation' has been changed to be enabled by default. You can disable it in Settings -> Action Tweaks."));
     }
 }
 
@@ -114,20 +114,20 @@ class ArenaScaleNotice : ChangelogNotice
     public override void Draw()
     {
         var scale = ImGuiHelpers.GlobalScale;
-        ImGui.TextWrapped("The VBM radar now respects your global Dalamud UI scale.");
+        ImGui.TextWrapped(TcLoc.T("The VBM radar now respects your global Dalamud UI scale."));
         if (scale == 1)
         {
-            ImGui.TextWrapped("You're using a global scale of 100%, so this won't change anything.");
+            ImGui.TextWrapped(TcLoc.T("You're using a global scale of 100%, so this won't change anything."));
         }
         else if (_adjusted)
         {
-            ImGui.Text("Settings have been saved.");
+            ImGui.Text(TcLoc.T("Settings have been saved."));
         }
         else
         {
-            ImGui.TextWrapped($"Your saved radar scale was {_bmc.ArenaScale:f2}, which is now {_bmc.ArenaScale * scale:f2} when global scaling is applied.");
-            ImGui.TextWrapped($"For the radar to be the same size as it was before this update, you should set it to {_bmc.ArenaScale / scale:f2}.");
-            if (ImGui.Button("Set it for me"))
+            ImGui.TextWrapped(TcLoc.T($"Your saved radar scale was {_bmc.ArenaScale:f2}, which is now {_bmc.ArenaScale * scale:f2} when global scaling is applied."));
+            ImGui.TextWrapped(TcLoc.T($"For the radar to be the same size as it was before this update, you should set it to {_bmc.ArenaScale / scale:f2}."));
+            if (ImGui.Button(TcLoc.L("Set it for me")))
             {
                 _bmc.ArenaScale /= scale;
                 _bmc.Modified.Fire();
@@ -143,12 +143,12 @@ class MacroNotice : ChangelogNotice
 
     public override void Draw()
     {
-        ImGui.Text("You can now use");
+        ImGui.Text(TcLoc.T("You can now use"));
         ImGui.SameLine();
         using (ImRaii.PushFont(Service.MonoFont))
-            ImGui.Text("/vbm macro");
+            ImGui.Text(TcLoc.T("/vbm macro"));
         ImGui.SameLine();
-        ImGui.Text("in your macros to enable custom queueing for the duration of the macro.");
+        ImGui.Text(TcLoc.T("in your macros to enable custom queueing for the duration of the macro."));
     }
 }
 
@@ -158,8 +158,8 @@ class DtrNotice : ChangelogNotice
 
     public override void Draw()
     {
-        ImGui.TextWrapped("The server info bar settings have been moved. They now have their own separate section in the Settings tab.");
-        ImGui.TextWrapped("You can now configure individual presets to be shown in the info bar. Once configured, clicking on the preset name will turn it on and off, and right clicking on it will open a context menu with more options.");
+        ImGui.TextWrapped(TcLoc.T("The server info bar settings have been moved. They now have their own separate section in the Settings tab."));
+        ImGui.TextWrapped(TcLoc.T("You can now configure individual presets to be shown in the info bar. Once configured, clicking on the preset name will turn it on and off, and right clicking on it will open a context menu with more options."));
     }
 }
 
@@ -192,7 +192,7 @@ public class ConfigChangelogWindow : UIWindow
 
     public override void Draw()
     {
-        ImGui.TextUnformatted($"The following config options have been added since version {PreviousVersion}:");
+        ImGui.TextUnformatted(TcLoc.T($"The following config options have been added since version {PreviousVersion}:"));
 
         ImGui.Separator();
 
@@ -202,7 +202,7 @@ public class ConfigChangelogWindow : UIWindow
         {
             using var id = ImRaii.PushId($"notice{n.GetType()}");
             n.Draw();
-            if (ImGui.Button("OK"))
+            if (ImGui.Button(TcLoc.L("OK")))
                 postIteration += () => Acknowledge(n);
 
             ImGui.Separator();
@@ -210,7 +210,7 @@ public class ConfigChangelogWindow : UIWindow
 
         foreach (var group in Fields.GroupBy(f => f.Node.GetType()))
         {
-            ImGui.TextUnformatted(group.Key.GetCustomAttribute<ConfigDisplayAttribute>()?.Name ?? "");
+            ImGui.TextUnformatted(TcLoc.T(group.Key.GetCustomAttribute<ConfigDisplayAttribute>()?.Name ?? ""));
             foreach (var f in group)
             {
                 using var id = ImRaii.PushId($"changelog{f.FieldKey}");
@@ -219,14 +219,14 @@ public class ConfigChangelogWindow : UIWindow
 
                 ImGui.Bullet();
                 if (!string.IsNullOrEmpty(disp?.Tooltip))
-                    UIMisc.HelpMarker(disp!.Tooltip);
+                    UIMisc.HelpMarker(TcLoc.T(disp!.Tooltip));
                 ImGui.SameLine();
-                ImGui.TextUnformatted(disp?.Label ?? "unknown");
+                ImGui.TextUnformatted(TcLoc.T(disp?.Label ?? "unknown"));
                 ImGui.SameLine();
-                if (ImGui.Button("Enable"))
+                if (ImGui.Button(TcLoc.L("Enable")))
                     postIteration += () => SetOption(f, true);
                 ImGui.SameLine();
-                if (ImGui.Button("Disable"))
+                if (ImGui.Button(TcLoc.L("Disable")))
                     postIteration += () => SetOption(f, false);
             }
         }

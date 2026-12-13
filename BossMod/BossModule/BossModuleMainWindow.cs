@@ -142,22 +142,22 @@ public class BossModuleMainWindow : UIWindow
 
     private void DrawRadarClosePopup()
     {
-        ImGui.Text("What would you like to do?");
+        ImGui.Text(TcLoc.T("What would you like to do?"));
 
-        if (ImGui.RadioButton("Hide the radar window", _beh == RadarCloseBehavior.DisableRadar))
+        if (ImGui.RadioButton(TcLoc.L("Hide the radar window"), _beh == RadarCloseBehavior.DisableRadar))
             _beh = RadarCloseBehavior.DisableRadar;
-        if (ImGui.RadioButton($"Disable the current module (currently: {_mgr.ActiveModule})", _beh == RadarCloseBehavior.DisableActiveModule))
+        if (ImGui.RadioButton(TcLoc.L($"Disable the current module (currently: {_mgr.ActiveModule})"), _beh == RadarCloseBehavior.DisableActiveModule))
             _beh = RadarCloseBehavior.DisableActiveModule;
-        if (ImGui.RadioButton($"Disable the current category (currently: {_mgr.ActiveModule?.Info?.Category.ToString() ?? "unknown"})", _beh == RadarCloseBehavior.DisableActiveModuleCategory))
+        if (ImGui.RadioButton(TcLoc.L($"Disable the current category (currently: {_mgr.ActiveModule?.Info?.Category.ToString() ?? "unknown"})"), _beh == RadarCloseBehavior.DisableActiveModuleCategory))
             _beh = RadarCloseBehavior.DisableActiveModuleCategory;
 
         ImGui.Dummy(new(0, 15));
 
-        ImGui.Checkbox("Remember my choice", ref _rememberCloseChoice);
+        ImGui.Checkbox(TcLoc.L("Remember my choice"), ref _rememberCloseChoice);
 
         ImGui.Dummy(new(0, 15));
 
-        if (ImGui.Button("OK"))
+        if (ImGui.Button(TcLoc.L("OK")))
         {
             if (_rememberCloseChoice)
             {
@@ -170,7 +170,7 @@ public class BossModuleMainWindow : UIWindow
             _rememberCloseChoice = false;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Cancel"))
+        if (ImGui.Button(TcLoc.L("Cancel")))
         {
             _beh = default;
             _rememberCloseChoice = false;

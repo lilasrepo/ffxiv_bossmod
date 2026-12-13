@@ -227,9 +227,9 @@ sealed class AIBehaviour(AIController ctrl, RotationModuleManager autorot) : IDi
 
     public void DrawDebug()
     {
-        ImGui.Checkbox("Disable autotarget", ref _config.ForbidActions);
+        ImGui.Checkbox(TcLoc.L("Disable autotarget"), ref _config.ForbidActions);
         ImGui.SameLine();
-        ImGui.Checkbox("Disable movement", ref _config.ForbidMovement);
+        ImGui.Checkbox(TcLoc.L("Disable movement"), ref _config.ForbidMovement);
     }
 
     private bool TargetIsForbidden(ulong actorId) => autorot.Hints.ForbiddenTargets.Any(e => e.Actor.InstanceID == actorId);

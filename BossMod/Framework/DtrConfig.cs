@@ -45,7 +45,7 @@ public sealed class DtrConfig : ConfigNode
         List<string> add = [];
         List<string> remove = [];
 
-        using (var combo = ImRaii.Combo("Presets to display", "Select..."))
+        using (var combo = ImRaii.Combo(TcLoc.L("Presets to display"), TcLoc.T("Select...")))
         {
             if (combo)
             {
@@ -65,7 +65,7 @@ public sealed class DtrConfig : ConfigNode
             if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 remove.Add(p);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Right-click to remove");
+                ImGui.SetTooltip(TcLoc.T("Right-click to remove"));
             ImGui.SameLine();
         }
 

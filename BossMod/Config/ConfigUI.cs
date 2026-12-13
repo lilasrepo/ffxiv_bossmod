@@ -104,12 +104,12 @@ public sealed class ConfigUI : IDisposable
     {
         ImGui.SetNextItemWidth(300);
         // API12 ImGuiNET has no InputTextEx hint overload; use InputTextWithHint with explicit max length.
-        if (ImGui.InputTextWithHint("", "Search for a setting...", ref _searchText, 256))
+        if (ImGui.InputTextWithHint("", TcLoc.T("Search for a setting..."), ref _searchText, 256))
             FilterNodes();
 
         ImGui.SameLine();
         using (ImRaii.Disabled(_searchText.Length == 0))
-            if (ImGui.Button("Clear"))
+            if (ImGui.Button(TcLoc.L("Clear")))
             {
                 _searchText = "";
                 FilterNodes();
@@ -193,7 +193,7 @@ public sealed class ConfigUI : IDisposable
                     ImGui.Separator();
 
                 if (newSection.Label.Length > 0)
-                    ImGui.Text(newSection.Label);
+                    ImGui.Text(TcLoc.T(newSection.Label));
             }
 
             var value = field.GetValue(node);
@@ -221,7 +221,7 @@ public sealed class ConfigUI : IDisposable
 
     private void DrawNodes(List<UINode> nodes)
     {
-        foreach (var n in _tree.Nodes(nodes.Where(n => MatchesFilter(n.Path)), n => new(n.Name)))
+        foreach (var n in _tree.Nodes(nodes.Where(n => MatchesFilter(n.Path)), n => new(TcLoc.L(n.Name))))
         {
             DrawNode(n.Node, _root, _tree, _ws, _rotationDB, props => MatchesFilter([.. n.Path, props.Label]));
             DrawNodes(n.Children);
@@ -259,7 +259,7 @@ public sealed class ConfigUI : IDisposable
         ImGui.AlignTextToFramePadding();
         if (tooltip.Length > 0)
         {
-            UIMisc.HelpMarker(tooltip);
+            UIMisc.HelpMarker(TcLoc.T(tooltip));
         }
         else
         {
@@ -305,7 +305,7 @@ public sealed class ConfigUI : IDisposable
         var combo = member.GetCustomAttribute<PropertyComboAttribute>();
         if (combo != null)
         {
-            if (UICombo.Bool(attrs.Label, combo.Values, ref v))
+            if (UICombo.Bool(TcLoc.L(attrs.Label), Array.ConvertAll(combo.Values, s => TcLoc.T(s)), ref v))
             {
                 member.SetValue(node, v);
                 return true;
@@ -313,7 +313,7 @@ public sealed class ConfigUI : IDisposable
         }
         else
         {
-            if (ImGui.Checkbox(attrs.Label, ref v))
+            if (ImGui.Checkbox(TcLoc.L(attrs.Label), ref v))
             {
                 member.SetValue(node, v);
                 return true;
@@ -330,9 +330,9 @@ public sealed class ConfigUI : IDisposable
         {
             var values = Enum.GetValues(v.GetType()).Cast<Enum>().ToArray();
             var ix = Array.IndexOf(values, v);
-            ImGui.Text($"{attrs.Label}:");
+            ImGui.Text($"{TcLoc.T(attrs.Label)}:");
             ImGui.SameLine();
-            if (UICombo.Radio(v.GetType(), ref ix, true))
+            if (UICombo.Radio(v.GetType(), ref ix, true, i => TcLoc.T(UICombo.EnumString(values[i]))))
             {
                 member.SetValue(node, values[ix]);
                 return true;
@@ -340,7 +340,7 @@ public sealed class ConfigUI : IDisposable
         }
         else
         {
-            if (UICombo.Enum(attrs.Label, ref v))
+            if (UICombo.Enum(TcLoc.T(attrs.Label), ref v, p => TcLoc.T(UICombo.EnumString(p))))
             {
                 member.SetValue(node, v);
                 return true;
@@ -360,7 +360,7 @@ public sealed class ConfigUI : IDisposable
             if (slider.Logarithmic)
                 flags |= ImGuiSliderFlags.Logarithmic;
             ImGui.SetNextItemWidth(MathF.Min(ImGui.GetWindowWidth() * 0.30f, 175));
-            if (ImGui.DragFloat(attrs.Label, ref v, slider.Speed, slider.Min, slider.Max, "%.3f", flags))
+            if (ImGui.DragFloat(TcLoc.L(attrs.Label), ref v, slider.Speed, slider.Min, slider.Max, "%.3f", flags))
             {
                 member.SetValue(node, v);
                 return true;
@@ -368,7 +368,7 @@ public sealed class ConfigUI : IDisposable
         }
         else
         {
-            if (ImGui.InputFloat(attrs.Label, ref v))
+            if (ImGui.InputFloat(TcLoc.L(attrs.Label), ref v))
             {
                 member.SetValue(node, v);
                 return true;
@@ -387,7 +387,7 @@ public sealed class ConfigUI : IDisposable
             if (slider.Logarithmic)
                 flags |= ImGuiSliderFlags.Logarithmic;
             ImGui.SetNextItemWidth(MathF.Min(ImGui.GetWindowWidth() * 0.30f, 175));
-            if (ImGui.DragInt(attrs.Label, ref v, slider.Speed, (int)slider.Min, (int)slider.Max, "%d", flags))
+            if (ImGui.DragInt(TcLoc.L(attrs.Label), ref v, slider.Speed, (int)slider.Min, (int)slider.Max, "%d", flags))
             {
                 member.SetValue(node, v);
                 return true;
@@ -395,7 +395,7 @@ public sealed class ConfigUI : IDisposable
         }
         else
         {
-            if (ImGui.InputInt(attrs.Label, ref v))
+            if (ImGui.InputInt(TcLoc.L(attrs.Label), ref v))
             {
                 member.SetValue(node, v);
                 return true;
@@ -407,7 +407,7 @@ public sealed class ConfigUI : IDisposable
     private static bool DrawProperty(PropertyDisplayAttribute attrs, bool nested, ConfigNode node, FieldInfo member, string v)
     {
         DrawHelp(attrs.Tooltip, nested);
-        if (ImGui.InputText(attrs.Label, ref v, 256))
+        if (ImGui.InputText(TcLoc.L(attrs.Label), ref v, 256))
         {
             member.SetValue(node, v);
             return true;
@@ -419,7 +419,7 @@ public sealed class ConfigUI : IDisposable
     {
         DrawHelp(attrs.Tooltip, nested);
         var col = v.ToFloat4();
-        if (ImGui.ColorEdit4(attrs.Label, ref col, ImGuiColorEditFlags.PickerHueWheel))
+        if (ImGui.ColorEdit4(TcLoc.L(attrs.Label), ref col, ImGuiColorEditFlags.PickerHueWheel))
         {
             member.SetValue(node, Color.FromFloat4(col));
             return true;
@@ -434,7 +434,7 @@ public sealed class ConfigUI : IDisposable
         {
             DrawHelp(attrs.Tooltip, nested);
             var col = v[i].ToFloat4();
-            if (ImGui.ColorEdit4($"{attrs.Label} {i}", ref col, ImGuiColorEditFlags.PickerHueWheel))
+            if (ImGui.ColorEdit4($"{TcLoc.T(attrs.Label)} {i}", ref col, ImGuiColorEditFlags.PickerHueWheel))
             {
                 v[i] = Color.FromFloat4(col);
                 member.SetValue(node, v);
@@ -469,7 +469,7 @@ public sealed class ConfigUI : IDisposable
                 ImGui.TextUnformatted(help);
                 ImGui.Separator();
             }
-            ImGui.TextUnformatted("Click to select a preset");
+            ImGui.TextUnformatted(TcLoc.T("Click to select a preset"));
             ImGui.EndTooltip();
         }
         ImGui.SameLine();
@@ -494,7 +494,7 @@ public sealed class ConfigUI : IDisposable
         }
         else if (haveTooltip)
         {
-            UIMisc.HelpMarker(attrs.Tooltip);
+            UIMisc.HelpMarker(TcLoc.T(attrs.Tooltip));
             ImGui.SameLine();
         }
         else
@@ -510,7 +510,7 @@ public sealed class ConfigUI : IDisposable
             DrawNesting();
 
         var modified = false;
-        foreach (var tn in tree.Node(attrs.Label, false, v.Validate() ? 0xffffffff : 0xff00ffff))
+        foreach (var tn in tree.Node(TcLoc.L(attrs.Label), false, v.Validate() ? 0xffffffff : 0xff00ffff))
         {
             using var indent = ImRaii.PushIndent();
             using var table = ImRaii.Table("table", group.Names.Length + 2, ImGuiTableFlags.SizingFixedFit);
@@ -520,7 +520,7 @@ public sealed class ConfigUI : IDisposable
             foreach (var n in group.Names)
                 ImGui.TableSetupColumn(n);
             ImGui.TableSetupColumn("----");
-            ImGui.TableSetupColumn("Name");
+            ImGui.TableSetupColumn(TcLoc.T("Name"));
             ImGui.TableHeadersRow();
 
             var assignments = root.Get<PartyRolesConfig>().SlotsPerAssignment(ws.Party);
