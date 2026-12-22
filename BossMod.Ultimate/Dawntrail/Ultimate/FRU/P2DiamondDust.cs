@@ -302,7 +302,7 @@ class P2SinboundHoly(BossModule module) : Components.UniformStackSpread(module, 
             // before first cast, ignore master's movements
             var moveDir = NumCasts > 0 ? master.LastFrameMovement.Normalized() : default;
             var capsule = ShapeDistance.Capsule(master.Position + 2 * moveDir, moveDir, 4, 1.5f);
-            hints.AddForbiddenZone(p => -capsule(p), DateTime.MaxValue);
+            hints.AddForbiddenZone(p => -capsule.Call(p), DateTime.MaxValue);
         }
 
         // note: other hints have to be 'later' than immediate (to make getting out of voidzones higher prio), but 'earlier' than stack-with-healer:
@@ -412,7 +412,7 @@ class P2TwinStillnessSilence(BossModule module) : Components.GenericAOEs(module)
 
             // first, find a set of allowed angles along the border
             var zoneList = new ArcList(Module.Center, 17);
-            foreach (var z in _voidzones.Sources)
+            foreach (var z in _voidzones.SourceActors)
                 zoneList.ForbidCircle(z.Position, _voidzones.Shape.Radius);
 
             // now find closest allowed zone
@@ -446,7 +446,7 @@ class P2TwinStillnessSilence(BossModule module) : Components.GenericAOEs(module)
             var zoneList = new ArcList(actor.Position, SlideDistance);
             zoneList.ForbidInverseCircle(Module.Center, Module.Bounds.Radius);
 
-            foreach (var z in _voidzones.Sources)
+            foreach (var z in _voidzones.SourceActors)
             {
                 var offset = z.Position - actor.Position;
                 var dist = offset.Length();

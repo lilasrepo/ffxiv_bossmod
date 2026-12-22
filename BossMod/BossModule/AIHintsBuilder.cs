@@ -17,25 +17,28 @@ public sealed class AIHintsBuilder : IDisposable
     private readonly BossModuleManager _bmm;
     private readonly ZoneModuleManager _zmm;
     private readonly EventSubscriptions _subscriptions;
-    private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape, bool IsCharge)> _activeAOEs = [];
+    private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape, bool IsCharge, bool IsLyingAboutTarget)> _activeAOEs = [];
     private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape)> _activeGazes = [];
-    private readonly List<Actor> _invincible = [];
     private ArenaBoundsCircle? _activeFateBounds;
     private bool AvoidGazes => _gazeConfig.Enabled2 && _gazeConfig.AvoidGazes;
 
     private float ConeFallback => Math.Clamp(_hintConfig.ConeFallbackAngle, 1, 180);
 
-    private static readonly List<uint> InvincibleStatuses =
+    // invincibility statuses
+    // `f` refers to the Flags column, only specified if nonzero
+    // `mod` refers to the ParamModifier column
+    // `???` means the status appears to have no attributes that distinguish it from other buffs unrelated to invincibility (this is why the list is incomplete, the majority of these have no useful data)
+    // invincibility can also be purely serverside, e.g. garuda normal
+    public static readonly uint[] InvincibleStatuses =
     [
-        151,
-        198,
-        325,
-        328,
+        151, // stoneskin f=12
+        325, // invincibility ???
+        328, // heart of the mountain ???
         385,
-        394,
-        469,
-        529,
-        592,
+        394, // invincibility f=1
+        469, // high and mighty ???
+        529, // invincibility ???
+        592, // ring of fire mod=100
         656,
         671,
         775,
@@ -61,18 +64,24 @@ public sealed class AIHintsBuilder : IDisposable
         4175
     ];
 
-    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm)
+    // everything called "HP Recovery Down"
+    public static readonly uint[] NoHealStatuses = [
+        2852,
+        2977,
+        2978,
+        3967,
+    ];
+
+    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles)
     {
         _ws = ws;
         _bmm = bmm;
         _zmm = zmm;
-        Obstacles = new(ws);
+        Obstacles = obstacles;
         _subscriptions = new
         (
             ws.Actors.CastStarted.Subscribe(OnCastStarted),
             ws.Actors.CastFinished.Subscribe(OnCastFinished),
-            ws.Actors.StatusGain.Subscribe(OnStatusGain),
-            ws.Actors.StatusLose.Subscribe(OnStatusLose),
             ws.Client.ActiveFateChanged.Subscribe(_ => _activeFateBounds = null)
         );
     }
@@ -80,7 +89,6 @@ public sealed class AIHintsBuilder : IDisposable
     public void Dispose()
     {
         _subscriptions.Dispose();
-        Obstacles.Dispose();
     }
 
     public void Update(AIHints hints, int playerSlot, bool moveImminent)
@@ -93,7 +101,7 @@ public sealed class AIHintsBuilder : IDisposable
         if (player != null)
         {
             var playerAssignment = Service.Config.Get<PartyRolesConfig>()[_ws.Party.Members[playerSlot].ContentId];
-            var activeModule = _bmm.ActiveModule?.StateMachine.ActivePhase != null ? _bmm.ActiveModule : null;
+            var activeModule = _bmm.DrawnModule?.StateMachine.ActivePhase != null ? _bmm.DrawnModule : null;
             var outOfCombatPriority = activeModule?.ShouldPrioritizeAllEnemies == true ? 0 : AIHints.Enemy.PriorityUndesirable;
             FillEnemies(hints, playerAssignment == PartyRolesConfig.Assignment.MT || playerAssignment == PartyRolesConfig.Assignment.OT && !_ws.Party.WithoutSlot().Any(p => p != player && p.Role == Role.Tank), outOfCombatPriority);
             if (activeModule != null)
@@ -122,7 +130,7 @@ public sealed class AIHintsBuilder : IDisposable
                 continue;
 
             // determine default priority for the enemy
-            var (priority, reason) = actor.FateID > 0 && actor.FateID != allowedFateID ? (AIHints.Enemy.PriorityInvincible, $"fate {actor.FateID} != ${allowedFateID}") // fate mob in fate we are NOT a part of can't be damaged at all
+            var (priority, reason) = actor.FateID > 0 && actor.FateID != allowedFateID ? (AIHints.Enemy.PriorityInvincible, $"fate {actor.FateID} != {allowedFateID}") // fate mob in fate we are NOT a part of can't be damaged at all
                 : actor.Visibility == Visibility.Blocked ? (AIHints.Enemy.PriorityInvincible, "los failed") // blocked by terrain
                 : actor.PendingDead ? (AIHints.Enemy.PriorityPointless, "dying") // this mob is about to be dead, any attacks will likely ghost
                 : actor.AggroPlayer ? (0, "aggro table") // enemies in our enmity list can be attacked, regardless of who they are targeting (since they are keeping us in combat)
@@ -161,18 +169,6 @@ public sealed class AIHintsBuilder : IDisposable
             if (inFate)
             {
                 hints.PathfindMapCenter = new(_ws.Client.ActiveFate.Center.XZ());
-
-                // if in a big fate with no obstacle map available, reduce resolution to avoid slowing down rasterization significantly
-                if (bitmap == null)
-                {
-                    resolution = _ws.Client.ActiveFate.Radius switch
-                    {
-                        > 60 => 2,
-                        > 30 => 1,
-                        _ => resolution
-                    };
-                }
-
                 hints.PathfindMapBounds = (_activeFateBounds ??= new ArenaBoundsCircle(_ws.Client.ActiveFate.Radius, resolution));
                 if (e != null && bitmap != null)
                 {
@@ -220,11 +216,11 @@ public sealed class AIHintsBuilder : IDisposable
             if (aoe.Caster.IsAlly)
                 continue;
 
-            if (aoe.Caster.CastInfo?.TargetID == player.InstanceID)
+            if (aoe.Caster.CastInfo?.TargetID == player.InstanceID && !aoe.IsLyingAboutTarget)
                 continue;
 
             var targetPos = aoe.Caster.CastInfo!.LocXZ;
-            if (aoe.Target is { } tar && tar != aoe.Caster)
+            if (!aoe.IsLyingAboutTarget && aoe.Target is { } tar && tar != aoe.Caster)
                 targetPos = tar.Position;
             var rot = aoe.Caster.CastInfo!.Rotation;
             var finishAt = _ws.FutureTime(aoe.Caster.CastInfo.RemainingTime);
@@ -233,7 +229,7 @@ public sealed class AIHintsBuilder : IDisposable
                 ? ShapeDistance.Rect(aoe.Caster.Position, targetPos, ((AOEShapeRect)aoe.Shape).HalfWidth)
                 : aoe.Shape.Distance(targetPos, rot);
 
-            hints.AddForbiddenZone(p => f(p) - MaxError, finishAt, aoe.Caster.InstanceID);
+            hints.AddForbiddenZone(p => f.Call(p) - MaxError, finishAt, aoe.Caster.InstanceID);
         }
 
         foreach (var gaze in _activeGazes.Values)
@@ -245,8 +241,26 @@ public sealed class AIHintsBuilder : IDisposable
                 hints.ForbiddenDirections.Add((Angle.FromDirection(target - player.Position), 45.Degrees(), finishAt));
         }
 
-        foreach (var inv in _invincible)
-            hints.SetPriority(inv, AIHints.Enemy.PriorityInvincible);
+        foreach (var (slot, ally) in _ws.Party.WithSlot())
+        {
+            if (ally.IsDead || !ally.IsTargetable)
+                continue;
+
+            var dispel = ally.PendingDispels.Count > 0;
+            var bene = ally.PendingHPRaw >= ally.HPMP.MaxHP;
+
+            foreach (var s in ally.Statuses)
+            {
+                if (!dispel && Utils.StatusIsRemovable(s.ID))
+                    hints.SetCleanseDeadline(slot, s.ExpireAt);
+
+                if (NoHealStatuses.Contains(s.ID))
+                    hints.SetNoHealDuration(slot, s.ExpireAt);
+
+                if (!bene && s.ID == 1769)
+                    hints.SetDoomDeadline(slot, s.ExpireAt);
+            }
+        }
     }
 
     private bool IsValidEnemy(Actor actor) => actor is { Type: ActorType.Enemy or ActorType.Helper, IsAlly: false };
@@ -283,25 +297,13 @@ public sealed class AIHintsBuilder : IDisposable
             return;
         }
         var target = _ws.Actors.Find(actor.CastInfo.TargetID);
-        _activeAOEs[actor.InstanceID] = (actor, target, shape, data.CastType == 8);
+        _activeAOEs[actor.InstanceID] = (actor, target, shape, data.CastType == 8, data.RowId == 12218);
     }
 
     private void OnCastFinished(Actor actor)
     {
         _activeAOEs.Remove(actor.InstanceID);
         _activeGazes.Remove(actor.InstanceID);
-    }
-
-    private void OnStatusGain(Actor actor, int index)
-    {
-        if (InvincibleStatuses.Contains(actor.Statuses[index].ID))
-            _invincible.Add(actor);
-    }
-
-    private void OnStatusLose(Actor actor, int index)
-    {
-        if (InvincibleStatuses.Contains(actor.Statuses[index].ID))
-            _invincible.Remove(actor);
     }
 
     private AOEShape? GuessShape(Lumina.Excel.Sheets.Action data, Actor actor)

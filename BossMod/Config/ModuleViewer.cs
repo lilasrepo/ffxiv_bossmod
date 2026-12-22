@@ -1,4 +1,5 @@
-﻿using BossMod.Autorotation;
+using BossMod.Autorotation;
+using BossMod.Config;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -125,7 +126,7 @@ public sealed class ModuleViewer : IDisposable
             }
             else if (groups[groupIndex].Info != groupInfo)
             {
-                Service.Log($"[ModuleViewer] Group properties mismatch between {groupInfo} and {groups[groupIndex].Info}");
+                Service.PluginLog.Warning($"[ModuleViewer] Group properties mismatch between {groupInfo} and {groups[groupIndex].Info}");
             }
             groups[groupIndex].Modules.Add(moduleInfo);
         }
@@ -135,14 +136,14 @@ public sealed class ModuleViewer : IDisposable
             groups.SortBy(g => g.Info.SortOrder);
             foreach (var (g1, g2) in groups.Pairwise())
                 if (g1.Info.SortOrder == g2.Info.SortOrder)
-                    Service.Log($"[ModuleViewer] Same sort order between groups {g1.Info} and {g2.Info}");
+                    Service.PluginLog.Warning($"[ModuleViewer] Same sort order between groups {g1.Info} and {g2.Info}");
 
             foreach (var g in groups)
             {
                 g.Modules.SortBy(m => m.SortOrder);
                 foreach (var (m1, m2) in g.Modules.Pairwise())
                     if (m1.SortOrder == m2.SortOrder)
-                        Service.Log($"[ModuleViewer] Same sort order between modules {m1.Info.ModuleType.FullName} and {m2.Info.ModuleType.FullName}");
+                        Service.PluginLog.Warning($"[ModuleViewer] Same sort order between modules {m1.Info.ModuleType.FullName} and {m2.Info.ModuleType.FullName}");
             }
         }
     }
@@ -290,7 +291,7 @@ public sealed class ModuleViewer : IDisposable
         {
             ImGui.Image(tex.Handle, _iconSize, Vector2.Zero, Vector2.One, tintCol);
             if (ex != null)
-                Service.Logger.Warning(ex, $"unable to load icon {iconId}");
+                Service.PluginLog.Warning(ex, $"unable to load icon {iconId}");
         }
 
         ImGui.TableNextColumn();
@@ -362,12 +363,21 @@ public sealed class ModuleViewer : IDisposable
                     UIMisc.Image(Service.Texture?.GetFromGameIcon(group.Info.Icon != 0 ? group.Info.Icon : _categories[j].icon), _iconSize);
                     ImGui.TableNextColumn();
 
-                    foreach (var ng in tree.Node($"{group.Info.Name}###{i}/{j}/{group.Info.Id}"))
+                    var wipCount = group.Modules.Count(m => m.Info.Incomplete);
+                    var groupLabel = wipCount > 0 ? $"{group.Info.Name} ({wipCount} WIP)" : group.Info.Name;
+                    foreach (var ng in tree.Node($"{groupLabel}###{i}/{j}/{group.Info.Id}", false, wipCount > 0 ? UIMisc.ColorWarning : 0xffffffff))
                     {
                         foreach (var mod in group.Modules)
                         {
                             var identifier = mod.Info.ModuleType.ToString();
                             var isEnabled = !_bmConfig.DisabledModules.Contains(identifier);
+                            var statusColor = mod.Info.Incomplete ? UIMisc.ColorWarning : UIMisc.ColorGood;
+                            ImGui.AlignTextToFramePadding();
+                            using (ImRaii.PushColor(ImGuiCol.Text, statusColor))
+                                UIMisc.IconText(mod.Info.Incomplete ? FontAwesomeIcon.Wrench : FontAwesomeIcon.CheckCircle);
+                            if (ImGui.IsItemHovered())
+                                ImGui.SetTooltip(mod.Info.Incomplete ? TcLoc.T("WIP: some mechanics may be missing or wrong. Only loaded with \"Allow WIP modules\" enabled.") : TcLoc.T("Complete"));
+                            ImGui.SameLine();
                             if (ImGui.Checkbox($"###enabled{mod.Info.ModuleType}", ref isEnabled))
                             {
                                 modified = true;
@@ -387,9 +397,16 @@ public sealed class ModuleViewer : IDisposable
                             ImGui.SameLine();
                             UIMisc.HelpMarker(() => ModuleHelpText(mod));
                             ImGui.SameLine();
-                            var textColor = mod.Info.Incomplete ? 0xff0000ff : 0xff00ff00;
-                            using (ImRaii.PushColor(ImGuiCol.Text, textColor))
-                                ImGui.TextUnformatted($"{mod.Name} [{mod.Info.ModuleType.Name}]");
+                            ImGui.AlignTextToFramePadding();
+                            using (ImRaii.PushColor(ImGuiCol.Text, isEnabled ? statusColor : ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+                                ImGui.TextUnformatted(mod.Name);
+                            ImGui.SameLine();
+                            ImGui.TextDisabled($"[{mod.Info.ModuleType.Name}]");
+                            if (mod.Info.PlanLevel > 0)
+                            {
+                                ImGui.SameLine();
+                                UIMisc.Badge($"CD plans L{mod.Info.PlanLevel}", UIMisc.ColorInfo);
+                            }
 
                             using (var popup = ImRaii.Popup($"{mod.Info.ModuleType.FullName}_popup"))
                                 if (popup)
@@ -492,6 +509,10 @@ public sealed class ModuleViewer : IDisposable
             return;
 
         var mplans = _planDB.Plans.GetOrAdd(info.ModuleType);
+
+        if (ImGui.Selectable(TcLoc.L("Export...")))
+            _ = new MultiExport(mplans);
+
         foreach (var (cls, plans) in mplans)
         {
             foreach (var plan in plans.Plans)

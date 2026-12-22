@@ -1,3 +1,4 @@
+using Autofac.Features.AttributeFilters;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
@@ -26,7 +27,7 @@ public sealed class ObstacleMapManager : IDisposable
     private (ObstacleMapDatabase.Entry entry, Bitmap data)? _tempMap;
     private Task? _generationTask;
 
-    public readonly DirectoryInfo UserRoot = new(Path.Join(Plugin.GetStorageDir(), "obstacles"));
+    public readonly DirectoryInfo UserRoot;
     public readonly FileInfo UserList;
 
     public readonly string SourceRoot;
@@ -39,8 +40,9 @@ public sealed class ObstacleMapManager : IDisposable
             ws.CurrentZoneChanged.Subscribe(op => LoadMaps(op.Zone, op.CFCID))
         );
 
-        UserList = new(Path.Join(UserRoot.FullName, "maplist.json"));
+        UserRoot = Service.BitmapDirectory;
         SourceRoot = _config.MapSourcePath;
+        UserList = new(Path.Join(UserRoot.FullName, "maplist.json"));
         Directory.CreateDirectory(UserRoot.FullName);
 
         ReloadDatabase();
@@ -341,8 +343,9 @@ public sealed class ObstacleMapManager : IDisposable
 
                 using var stream = File.OpenRead(fullPath);
                 // make y bounds permissive for jumping + bits of terrain that are slightly lower than the rasterized mesh
-                var min = new Vector3(actualMin.X, actualMin.Y - 1, actualMin.Z);
+                var min = new Vector3(actualMin.X, actualMin.Y - 4, actualMin.Z);
                 var max = new Vector3(actualMax.X, actualMax.Y + 6, actualMax.Z);
+                Service.Log($"generating mesh with bounds {actualMin} <-> {actualMax}");
                 var vw = Math.Min(60, (int)(max.X - min.X));
                 var vh = Math.Min(60, (int)(max.Z - min.Z));
                 var entry = new ObstacleMapDatabase.Entry(min, max, new(actualMin.XZ()), vw, vh, filename);

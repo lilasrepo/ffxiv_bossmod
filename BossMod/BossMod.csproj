@@ -6,11 +6,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <LangVersion>preview</LangVersion>
+    <NoWarn>$(NoWarn);Dalamud001</NoWarn> <!-- IUnlockState is marked experimental in api13 -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <PropertyGroup>
-    <Version>7.5.7.2</Version>
+    <Version>7.5.8.2903</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -55,7 +56,6 @@
     <AssemblyAttribute Include="DalamudLibPath">
       <_Parameter1>$(DalamudLibPath)</_Parameter1>
     </AssemblyAttribute>
-    <PackageReference Include="Veldrid.SDL2" Version="4.9.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -68,9 +68,13 @@
       <HintPath>$(DalamudLibPath)TerraFX.Interop.Windows.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <PackageReference Include="System.Data.Sqlite" Version="2.0.2" />
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="9.0.8" />
-    <PackageReference Include="CsvHelper" Version="33.1.0" />
+    <!-- DalaMock.Host / DalaMock.Shared (net10-only, unlicensed) are replaced by TcHosting/*.tc.cs on top of these two -->
+    <!-- 8.4.0, not 9.x: Autofac 9 references System.Diagnostics.DiagnosticSource 10.0, newer than the net9 runtime ships -->
+    <PackageReference Include="Autofac" Version="8.4.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.8" />
+
+    <ProjectReference Include="..\ffxiv_pictomancy\Pictomancy\Pictomancy.csproj" />
 
     <ProjectReference Include="..\CodeAnalysis\CodeAnalysis.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
@@ -80,9 +84,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Modules\**\*.json" />
     <EmbeddedResource Include="Autorotation\OptionRenames.json" />
-    <EmbeddedResource Include="Data\EnemyBehavior.csv" />
+    <EmbeddedResource Include="Data\EnemyBehavior.tsv" />
     <EmbeddedResource Include="Pathfinding\ObstacleMaps\*" />
   </ItemGroup>
 
@@ -131,8 +134,8 @@
 
   <!-- TC port: upstream builds the pack libraries only in its Publish target (DalamudPackager.targets, not
        imported here). Our pipeline stages bin/Release straight from `dotnet build`, so build them here and
-       drop them next to BossMod.dll before the packager zips the output. Plugin.CopyLibraries() then copies
-       them into %AppData%\vbm\modules at load. Module.targets references the built BossMod.dll (no
+       drop them next to BossMod.dll before the packager zips the output. ModulePackService.InstallLibraries() then copies
+       them into %AppData%\vbm-tc\modules at load. Module.targets references the built BossMod.dll (no
        ProjectReference back to this project) so this is not a circular build. -->
   <ItemGroup>
     <_TcPackProjects Include="..\BossMod.Autorotation\BossMod.Autorotation.csproj" />

@@ -35,8 +35,8 @@ class Platforms(BossModule module) : BossComponent(module)
         new(0, -HexaPlatformSide)
     ];
 
-    public static readonly Func<WPos, float>[] PlatformShapes = [.. Enumerable.Range(0, HexaPlatformCenters.Length + 1).Select(i => ShapeDistance.ConvexPolygon(PlatformPoly(i), true))];
-    public static readonly Func<WPos, float>[] HighEdgeShapes = [.. HighEdges.Select(e => HexaEdge(e.lower, e.upper)).Select(e => ShapeDistance.Rect(e.Item1, e.Item2, 0))];
+    public static readonly DistFn[] PlatformShapes = [.. Enumerable.Range(0, HexaPlatformCenters.Length + 1).Select(i => ShapeDistance.Polygon(PlatformPoly(i)))];
+    public static readonly DistFn[] HighEdgeShapes = [.. HighEdges.Select(e => HexaEdge(e.lower, e.upper)).Select(e => ShapeDistance.Rect(e.Item1, e.Item2, 0))];
     public static readonly (WPos p, WDir d, float l)[] JumpEdgeSegments = [.. JumpEdges.Select(e => HexaEdge(e.lower, e.upper)).Select(e => (e.Item1, (e.Item2 - e.Item1).Normalized(), (e.Item2 - e.Item1).Length()))];
 
     public static IEnumerable<WPos> HexaPoly(WPos center) => HexaCornerOffsets.Select(off => center + off);
@@ -90,12 +90,14 @@ class Platforms(BossModule module) : BossComponent(module)
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        float blockedArea(WPos p)
+        var platforms = ShapeDistance.Union([.. PlatformShapes]);
+
+        VFloat blockedArea(WVec p)
         {
-            var res = -PlatformShapes.Min(f => f(p));
+            var res = -platforms.Call(p);
             foreach (var (e, f) in HighEdges.Zip(HighEdgeShapes))
                 if (actor.PosRot.Y + 0.1f < PlatformHeights[e.upper])
-                    res = Math.Min(res, f(p));
+                    res = VV.Min(res, f.Call(p));
             return res;
         }
         hints.AddForbiddenZone(blockedArea);
@@ -112,14 +114,14 @@ class Platforms(BossModule module) : BossComponent(module)
             Arena.AddPolygon(PlatformPoly(i), ArenaColor.Enemy);
     }
 
-    public override void OnActorEState(Actor actor, ushort state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == (uint)OID.Platform)
         {
             var i = Array.FindIndex(HexaPlatformCenters, c => actor.Position.InCircle(c, 2));
             if (i == -1)
                 i = HexaPlatformCenters.Length;
-            var active = state == 2;
+            var active = actor.TimelineState == 2;
             ActivePlatforms[i] = active;
             if (active)
                 ExplosionAt = WorldState.FutureTime(6);

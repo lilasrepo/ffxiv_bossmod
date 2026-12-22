@@ -1,6 +1,7 @@
 ﻿using BossMod.Autorotation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -156,10 +157,10 @@ internal sealed unsafe class DebugInput : IDisposable
         ImGui.TextUnformatted($"MO: desired={Utils.Vec3String(_move.DesiredDirection ?? default)}, user={_move.UserMove}, actual={_move.ActualMove}");
         //Service.Log($"Speed: {speedAbs:f3}, accel: {accel:f3}");
 
-        var pobj = GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
+        var pobj = (Character*)GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
         if (pobj != null)
         {
-            var pm = ((PlayerMove*)pobj)->Move;
+            var pm = pobj->MoveControllerEx;
             ImGui.TextUnformatted($"Turn {(nint)pobj:X}");
             ImGui.TextUnformatted($"Desired={pm.Interpolation.DesiredRotation}");
             ImGui.TextUnformatted($"Original={pm.Interpolation.OriginalRotation}");
@@ -311,7 +312,7 @@ internal sealed unsafe class DebugInput : IDisposable
         //else if (_gamepadNavigate)
         //{
         //    var dest = new WPos(_dest);
-        //    var dir = (Camera.Instance()?.CameraAzimuth ?? 0).Radians() - Angle.FromDirection(dest - (_ws.Party.Player()?.Position ?? dest)) + 180.Degrees();
+        //    var dir = (Service.Camera.CameraAzimuth ?? 0).Radians() - Angle.FromDirection(dest - (_ws.Party.Player()?.Position ?? dest)) + 180.Degrees();
         //    input.GamepadOverridesEnabled = true;
         //    input.GamepadOverrides[3] = (int)(100 * dir.Sin());
         //    input.GamepadOverrides[4] = (int)(100 * dir.Cos());

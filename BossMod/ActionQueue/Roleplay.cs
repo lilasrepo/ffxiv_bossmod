@@ -227,6 +227,28 @@ public enum AID : uint
 
     // The Patisserie
     BakeOff = 44039, // instant cast, range 5 60-degree cone, 3 charges
+
+    // Krile
+    FireInRed = 46756,
+    AeroInGreen = 46757,
+    WaterInBlue = 46758,
+    Fire2InRed = 46759,
+    Aero2InGreen = 46760,
+    Water2InBlue = 46761,
+    AquaVitaeKrile = 46762,
+    ButterflyMotif = 46763,
+
+    // FF15 collab - Garuda
+    WarpStrike = 14597,
+
+    // FF16 collab - Memory of Embers
+    Dodge = 33997, // duty slot action; the game turns it into 33988 inside a dodge window
+    PrecisionStrike = 34515,
+    RisingFlames = 34790,
+
+    // Stone Vigil (Hard) - Cuca Fera cannons
+    IronKiss = 2237, // ground targeted, radius 5 circle
+    SpindlyFinger = 2238, // ground targeted, radius 5 circle, stun
 }
 
 public enum TraitID : uint { }
@@ -274,6 +296,9 @@ public enum SID : uint
 
     // godbert
     GlovesOff = 3458,
+
+    // krile
+    ButterflyMotif = 4836
 }
 
 public sealed class Definitions : Defs
@@ -483,11 +508,32 @@ public sealed class Definitions : Defs
 
         d.RegisterSpell(AID.BakeOff);
 
+        d.RegisterSpell(AID.FireInRed);
+        d.RegisterSpell(AID.AeroInGreen);
+        d.RegisterSpell(AID.WaterInBlue);
+        d.RegisterSpell(AID.Fire2InRed);
+        d.RegisterSpell(AID.Aero2InGreen);
+        d.RegisterSpell(AID.Water2InBlue);
+        d.RegisterSpell(AID.AquaVitaeKrile, instantAnimLock: 1.1f);
+        d.RegisterSpell(AID.ButterflyMotif, instantAnimLock: 6.1f);
+
+        d.RegisterSpell(AID.WarpStrike);
+
+        d.RegisterSpell(AID.Dodge);
+        d.RegisterSpell(AID.PrecisionStrike);
+        d.RegisterSpell(AID.RisingFlames);
+
+        d.RegisterSpell(AID.IronKiss);
+        d.RegisterSpell(AID.SpindlyFinger);
+
         Customize(d);
     }
 
     void Customize(ActionDefinitions d)
     {
         d.Spell(AID.RoughDivide)!.AllowExecute = ActionPredicate.AllowDashToTarget;
+        d.Spell(AID.RisingFlames)!.AllowExecute = ActionPredicate.AllowDashToTarget;
+        d.Spell(AID.PrecisionStrike)!.AllowExecute = ActionPredicate.AllowDashToTarget;
+        d.Spell(AID.Dodge)!.Range = 0; // the 10y range is to the ground point, the target can be anywhere
     }
 }

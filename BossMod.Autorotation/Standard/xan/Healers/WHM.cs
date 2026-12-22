@@ -86,7 +86,7 @@ public sealed class WHM(RotationModuleManager manager, Actor player) : Castxan<A
 
         if (CountdownRemaining > 0)
         {
-            if (CountdownRemaining < GetCastTime(AID.Stone))
+            if (CountdownRemaining < GetCastTime(AID.Stone) + ApplicationDelay.Get(AID.GlareIV))
                 PushGCD(AID.Stone, primaryTarget);
 
             return;
@@ -100,7 +100,10 @@ public sealed class WHM(RotationModuleManager manager, Actor player) : Castxan<A
 
         GoalZoneCombined(strategy, approach ? 19.5f : 25, Hints.GoalAOECircle(8), AID.Holy, minHolyTargets);
 
-        if (!CanFitGCD(TargetDotLeft, 1))
+        var dotExpiring = !CanFitGCD(TargetDotLeft, 1);
+        var buffsExpiring = RaidBuffsLeft > 0 && !CanFitGCD(RaidBuffsLeft, 1);
+
+        if (dotExpiring || buffsExpiring)
             PushGCD(AID.Aero, BestDotTarget, GCDPriority.Filler, useOnDyingTarget: false);
 
         if (BloodLily == 3 && NumRangedAOETargets > 0)

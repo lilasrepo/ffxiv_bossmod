@@ -1,0 +1,16 @@
+{
+  "project": "BossMod",
+  "hook": {
+    "file": "BossMod/TcHosting/HostedPlugin.tc.cs",
+    "after": "protected HostedPlugin(IDalamudPluginInterface dalamud)\n    {",
+    "expr": "dalamud"
+  },
+  "Punchline": {
+    "en": "Don't fail at raid mechanics anymore",
+    "zh": "不再因為副本機制失誤"
+  },
+  "Description": {
+    "en": "A bunch of utilities to simplify bosses.",
+    "zh": "讓首領戰更輕鬆的各種工具。"
+  }
+}

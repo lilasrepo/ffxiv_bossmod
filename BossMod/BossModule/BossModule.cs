@@ -31,6 +31,7 @@ public abstract class BossModule : IDisposable
     public WPos Center => Arena.Center;
     public ArenaBounds Bounds => Arena.Bounds;
     public bool InBounds(WPos position) => Arena.InBounds(position);
+    public VBool InBounds(WVec position) => Arena.InBounds(position);
 
     // per-oid enemy lists; filled on first request
     private readonly Dictionary<uint, List<Actor>> _relevantEnemies = []; // key = actor OID
@@ -120,12 +121,12 @@ public abstract class BossModule : IDisposable
             WorldState.Actors.IconAppeared.Subscribe(OnActorIcon),
             WorldState.Actors.VFXAppeared.Subscribe(OnActorVFX),
             WorldState.Actors.CastEvent.Subscribe(OnActorCastEvent),
-            WorldState.Actors.EventObjectStateChange.Subscribe(OnActorEState),
-            WorldState.Actors.EventObjectAnimation.Subscribe(OnActorEAnim),
             WorldState.Actors.PlayActionTimelineEvent.Subscribe(OnActorPlayActionTimelineEvent),
             WorldState.Actors.PlayActionTimelineSync.Subscribe(OnActorPlayActionTimelineSync),
+            WorldState.Actors.ModeAttributeFlags.Subscribe(OnActorModeAttributeFlags),
             WorldState.Actors.EventNpcYell.Subscribe(OnActorNpcYell),
             WorldState.Actors.ModelStateChanged.Subscribe(OnActorModelStateChange),
+            WorldState.Actors.TimelineStateChanged.Subscribe(OnActorTimelineStateChange),
             WorldState.MapEffect.Subscribe(OnMapEffect),
             WorldState.LegacyMapEffect.Subscribe(OnLegacyMapEffect),
             WorldState.DirectorUpdate.Subscribe(OnDirectorUpdate)
@@ -174,14 +175,23 @@ public abstract class BossModule : IDisposable
         var pcHints = CalculateHintsForRaidMember(pcSlot, pc);
         if (includeText)
         {
-            if (WindowConfig.ShowMechanicTimers)
-                StateMachine.Draw(ActualShadowColor);
+            // reserved lines pin the radar; mechanic sequence shrinks first so player/raidwide hints stay
+            var reservedLines = includeArena ? WindowConfig.TextHintLines : 0;
+            var startY = ImGui.GetCursorPosY();
+            var globalHints = WindowConfig.ShowGlobalHints ? CalculateGlobalHints() : null;
+            var otherLines = (globalHints != null ? HintLines(globalHints) : 0) + (WindowConfig.ShowPlayerHints ? HintLines(pcHints.Select(h => h.Item1)) : 0);
 
-            if (WindowConfig.ShowGlobalHints)
-                DrawGlobalHints(CalculateGlobalHints());
+            if (WindowConfig.ShowMechanicTimers)
+                StateMachine.Draw(ActualShadowColor, WindowConfig.MaxUpcomingMechanics, WindowConfig.WrapMechanicSequence, reservedLines > 0 ? reservedLines - otherLines : int.MaxValue);
+
+            if (globalHints != null)
+                DrawGlobalHints(globalHints);
 
             if (WindowConfig.ShowPlayerHints)
                 DrawPlayerHints(pcHints);
+
+            if (reservedLines > 0)
+                ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY(), startY + reservedLines * ImGui.GetTextLineHeightWithSpacing()));
         }
         if (includeArena)
         {
@@ -284,10 +294,31 @@ public abstract class BossModule : IDisposable
         foreach (var comp in _components)
             comp.AddAIHints(slot, actor, assignment, hints);
         CalculateModuleAIHints(slot, actor, assignment, hints);
+
         if (!WindowConfig.AllowAutomaticActions)
             hints.ActionsToExecute.Clear();
         if (!WindowConfig.AllowAutomaticInteract)
             hints.InteractWithTarget = null;
+
+        // always clear low level hints; these are executed unconditionally, regardless of autorot state, and can confuse users
+        // if the module wants the player to go somewhere or target something it should set appropriate hints instead
+        if (hints.ForcedMovement is { } move && move != new Vector3(0))
+        {
+            Service.PluginLog.Warning($"Module {GetType()} sets ForcedMovement to a non-zero value; this is not supported!");
+            hints.ForcedMovement = null;
+        }
+
+        if (hints.ForcedTarget != null)
+        {
+            Service.PluginLog.Warning($"Module {GetType()} forces a target; this is not supported!");
+            hints.ForcedTarget = null;
+        }
+
+        if (hints.ForcedFocusTarget != null)
+        {
+            Service.PluginLog.Warning($"Module {GetType()} forces a focus target; this is not supported!");
+            hints.ForcedFocusTarget = null;
+        }
     }
 
     public void ReportError(BossComponent? comp, string message)
@@ -336,7 +367,7 @@ public abstract class BossModule : IDisposable
         List<string> tooltip = [];
         var cursor = ImGui.GetMousePos();
 
-        foreach (var actor in WorldState.Actors.Exclude(PrimaryActor))
+        foreach (var actor in WorldState.Actors)
         {
             Arena.ActorInsideBounds(actor.Position, actor.Rotation, ArenaColor.Object);
             var s = Arena.WorldPositionToScreenPosition(actor.Position);
@@ -359,6 +390,12 @@ public abstract class BossModule : IDisposable
     {
         foreach (var enemy in hints.PotentialTargets.Where(a => a.Actor is { IsDeadOrDestroyed: false, CastInfo: null } && a.CanMove))
         {
+            if (enemy.DesiredPosition is { } pos && (pos - enemy.Actor.Position).LengthSq() > 0.25f)
+            {
+                Arena.AddLine(enemy.Actor.Position, pos, ArenaColor.Object);
+                Arena.AddCircle(pos, 0.5f, ArenaColor.Object);
+            }
+
             if (WorldState.Actors.Find(enemy.Actor.TargetID) is { } target)
             {
                 var toTarget = target.Position - enemy.Actor.Position;
@@ -373,26 +410,37 @@ public abstract class BossModule : IDisposable
         }
     }
 
+    // empty hint lists still take a line
+    private static int HintLines(IEnumerable<string> hints) => Math.Max(1, UIMisc.CountWrappedLines(hints.Select(h => ImGui.CalcTextSize(h).X), ImGui.GetContentRegionAvail().X));
+
     private void DrawGlobalHints(BossComponent.GlobalHints hints)
     {
         using var color = ImRaii.PushColor(ImGuiCol.Text, 0xffffff00);
+        var first = true;
         foreach (var hint in hints)
         {
+            if (!first)
+                UIMisc.SameLineOrWrap(ImGui.CalcTextSize(hint).X);
+            first = false;
             Utils.TextOutlined(hint, ActualShadowColor);
-            ImGui.SameLine();
         }
-        ImGui.NewLine();
+        if (first)
+            ImGui.NewLine();
     }
 
     private void DrawPlayerHints(BossComponent.TextHints hints)
     {
+        var first = true;
         foreach ((var hint, var risk) in hints)
         {
+            if (!first)
+                UIMisc.SameLineOrWrap(ImGui.CalcTextSize(hint).X);
+            first = false;
             using var color = ImRaii.PushColor(ImGuiCol.Text, risk ? ArenaColor.Danger : ArenaColor.Safe);
             Utils.TextOutlined(hint, ActualShadowColor);
-            ImGui.SameLine();
         }
-        ImGui.NewLine();
+        if (first)
+            ImGui.NewLine();
     }
 
     private void DrawWaymarks()
@@ -411,9 +459,7 @@ public abstract class BossModule : IDisposable
     {
         if (pos != null)
         {
-            if (WindowConfig.ShowOutlinesAndShadows)
-                Arena.TextWorld(new(pos.Value.XZ()), text, 0xFF000000, 25);
-            Arena.TextWorld(new(pos.Value.XZ()), text, color, 22);
+            Arena.TextWorldWithShadow(new(pos.Value.XZ()), text, color, 22);
 
             if (WindowConfig.StrokeWaymarks)
             {
@@ -603,17 +649,11 @@ public abstract class BossModule : IDisposable
                 comp.OnEventCast(actor, cast);
     }
 
-    private void OnActorEState(Actor actor, ushort state)
-    {
-        foreach (var comp in _components)
-            comp.OnActorEState(actor, state);
-    }
-
-    private void OnActorEAnim(Actor actor, ushort p1, ushort p2)
+    private void OnActorTimelineStateChange(Actor actor, ushort p1, ushort p2)
     {
         var state = ((uint)p1 << 16) | p2;
         foreach (var comp in _components)
-            comp.OnActorEAnim(actor, state);
+            comp.OnActorTimelineStateChange(actor, state);
     }
 
     private void OnActorPlayActionTimelineEvent(Actor actor, ushort id)
@@ -626,6 +666,12 @@ public abstract class BossModule : IDisposable
     {
         foreach (var comp in _components)
             comp.OnActorPlayActionTimelineSync(actor, events);
+    }
+
+    private void OnActorModeAttributeFlags(Actor actor, uint flags)
+    {
+        foreach (var comp in _components)
+            comp.OnActorModeAttributeFlags(actor, flags);
     }
 
     private void OnActorNpcYell(Actor actor, ushort id)

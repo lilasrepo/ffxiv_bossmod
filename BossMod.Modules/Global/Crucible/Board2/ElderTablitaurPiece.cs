@@ -73,6 +73,12 @@ class Shockwave(BossModule module) : Components.Knockback(module)
         }
     }
 
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if ((AID)spell.Action.ID is AID._Weaponskill_Shockwave or AID._Weaponskill_Shockwave1)
+            Casters.Remove(caster);
+    }
+
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if ((AID)spell.Action.ID is AID._Weaponskill_Shockwave or AID._Weaponskill_Shockwave1)
@@ -96,7 +102,7 @@ class C100TonzeSlash(BossModule module) : Components.BaitAwayCast(module, AID._W
 class EndlessSwingFirst(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_EndlessSwing1, 8);
 
 // he casts at least 22 times
-class EndlessSwing(BossModule module) : Components.Voidzone(module, 8, 0, a => a.IsTargetable, 8)
+class EndlessSwing(BossModule module) : Components.Voidzone(module, 8, 0, a => a.IsTargetable, moveHintLength: 8)
 {
     public override void OnActorModelStateChange(Actor actor, byte modelState, byte animState1, byte animState2)
     {

@@ -106,7 +106,6 @@ public sealed class BST(RotationModuleManager manager, Actor player) : Attackxan
     private Enemy? BestLineTarget;
     private int NumLineTargets;
 
-    // TODO: pet AOE target selection (probably only for targeted circles)
     public override void Exec(in Strategy strategy, Enemy? primaryTarget)
     {
         SelectPrimaryTarget(strategy, ref primaryTarget, 3);
@@ -248,7 +247,7 @@ public sealed class BST(RotationModuleManager manager, Actor player) : Attackxan
         ManagePet(strategy);
         Prep(strategy, gauge);
 
-        GoalZoneCombined(strategy, 3, _ => 0, AID.None, 50, gauge.KinshipClassification == 5 ? 30 : null);
+        GoalZoneCombined(strategy, 3, GoalFn.Empty, AID.None, 50, gauge.KinshipClassification == 5 ? 30 : null);
     }
 
     void ManagePet(in Strategy strategy)

@@ -4,7 +4,7 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace BossMod;
 
-[ConfigDisplay(Name = "Party Roles", Order = 2)]
+[ConfigDisplay(Name = "Party Roles", Order = 2, Group = "General")]
 public class PartyRolesConfig : ConfigNode
 {
     public enum Assignment { MT, OT, H1, H2, M1, M2, R1, R2, Unassigned }
@@ -66,7 +66,7 @@ public class PartyRolesConfig : ConfigNode
 
     record struct PartyMember(ulong CID, string Name, Class Class, Assignment Assignment);
 
-    public override void DrawCustom(UITree tree, WorldState ws, RotationDatabase? db)
+    public override void DrawCustom(string? page, UITree tree, WorldState ws, RotationDatabase? db)
     {
         List<PartyMember> party = [];
         using (var table = ImRaii.Table("tab2", 10, ImGuiTableFlags.SizingFixedFit))

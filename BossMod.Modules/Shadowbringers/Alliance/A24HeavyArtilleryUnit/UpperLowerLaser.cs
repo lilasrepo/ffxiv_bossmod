@@ -6,11 +6,11 @@ class LowerLaser(BossModule module) : Components.GenericAOEs(module, AID.LowerLa
 
     public override IEnumerable<AOEInstance> ActiveAOEs(int slot, Actor actor) => _casters.Select(c => new AOEInstance(new AOEShapeCone(30, 30.Degrees()), Arena.Center, c.rotation, c.activation, Color: ArenaColor.Danger));
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == 0x1EA1A1 && state == 0x00100020)
         {
-            var angle = (MathF.Round(Angle.FromDirection(actor.Position - Arena.Center).Deg / 60f) * 60).Degrees();
+            var angle = (MathF.Round(Angle.FromDirection(actor.ActualPosition - Arena.Center).Deg / 60f) * 60).Degrees();
             _casters.Add((angle, WorldState.FutureTime(9.6f), 0));
         }
     }
@@ -46,11 +46,11 @@ class UpperLaser(BossModule module) : Components.GenericAOEs(module, AID.UpperLa
         }
     }
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == 0x1EA1A1 && state == 0x00800100)
         {
-            var angle = (MathF.Round(Angle.FromDirection(actor.Position - Arena.Center).Deg / 60f) * 60).Degrees();
+            var angle = (MathF.Round(Angle.FromDirection(actor.ActualPosition - Arena.Center).Deg / 60f) * 60).Degrees();
             _casters.Add((angle, WorldState.FutureTime(9.6f), 0));
         }
     }

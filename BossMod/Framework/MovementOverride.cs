@@ -1,27 +1,26 @@
-﻿using Dalamud.Bindings.ImGui;
+﻿using BossMod.Services;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Config;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 using FFXIVClientStructs.FFXIV.Client.UI;
-using System.Runtime.InteropServices;
+using Microsoft.Extensions.Hosting;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace BossMod;
 
-[StructLayout(LayoutKind.Explicit, Size = 0x18)]
-public unsafe struct PlayerMoveControllerFlyInput
-{
-    [FieldOffset(0x0)] public float Forward;
-    [FieldOffset(0x4)] public float Left;
-    [FieldOffset(0x8)] public float Up;
-    [FieldOffset(0xC)] public float Turn;
-    [FieldOffset(0x10)] public float u10;
-    [FieldOffset(0x14)] public byte DirMode;
-    [FieldOffset(0x15)] public byte HaveBackwardOrStrafe;
-}
-
-public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
+public sealed unsafe class MovementOverride(
+    IDalamudPluginInterface dalamud,
+    ISigScanner sigScanner,
+    IGameConfig gameConfig,
+    IPluginLog logger,
+    ConfigRoot configRoot,
+    Camera camera
+) : IMovementOverride, IHostedService, IDisposable
 {
     public Vector3? DesiredDirection { get; set; }
     public Angle MisdirectionThreshold { get; set; }
@@ -30,8 +29,7 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
     public WDir UserMove { get; private set; } // unfiltered movement direction, as read from input
     public WDir ActualMove { get; private set; } // actual movement direction, as of last input read
 
-    private readonly IDalamudPluginInterface _dalamud;
-    private readonly ActionTweaksConfig _tweaksConfig = Service.Config.Get<ActionTweaksConfig>();
+    private readonly ActionTweaksConfig _tweaksConfig = configRoot.Get<ActionTweaksConfig>();
     private bool? _forcedControlState;
     private bool _legacyMode;
     private bool[]? _navmeshPathIsRunning;
@@ -54,46 +52,50 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
         set;
     }
 
-    public static readonly float* ForcedMovementDirection = (float*)Service.SigScanner.GetStaticAddressFromSig("F3 0F 11 0D ?? ?? ?? ?? 48 85 DB");
+    public bool AutoMovementBlocked { get; set; } // blocks ai movement only, not user input
+    public float* ForcedMovementDirection { get; private set; }
 
+#nullable disable
     private delegate bool RMIWalkIsInputEnabled(void* self);
-    private readonly RMIWalkIsInputEnabled _rmiWalkIsInputEnabled1;
-    private readonly RMIWalkIsInputEnabled _rmiWalkIsInputEnabled2;
+    private RMIWalkIsInputEnabled _rmiWalkIsInputEnabled1;
+    private RMIWalkIsInputEnabled _rmiWalkIsInputEnabled2;
 
-    private delegate void RMIWalkDelegate(void* self, float* sumLeft, float* sumForward, float* sumTurnLeft, byte* haveBackwardOrStrafe, byte* a6, byte bAdditiveUnk);
-    private readonly HookAddress<RMIWalkDelegate> _rmiWalkHook;
+    private delegate void RMIWalkDelegate(MoveControllerSubMemberForMine* self, float* sumLeft, float* sumForward, float* sumTurnLeft, byte* haveBackwardOrStrafe, byte* a6, byte bAdditiveUnk);
+    private HookAddress<RMIWalkDelegate> _rmiWalkHook;
 
     private delegate void RMIFlyDelegate(void* self, PlayerMoveControllerFlyInput* result);
-    private readonly HookAddress<RMIFlyDelegate> _rmiFlyHook;
+    private HookAddress<RMIFlyDelegate> _rmiFlyHook;
 
     // input source flags: 1 = kb/mouse, 2 = gamepad
     private delegate byte MoveControlIsInputActiveDelegate(void* self, byte inputSourceFlags);
-    private readonly HookAddress<MoveControlIsInputActiveDelegate> _mcIsInputActiveHook;
+    private HookAddress<MoveControlIsInputActiveDelegate> _mcIsInputActiveHook;
+#nullable restore
 
-    public MovementOverride(IDalamudPluginInterface dalamud)
+    async Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
-        _dalamud = dalamud;
+        ForcedMovementDirection = (float*)sigScanner.GetStaticAddressFromSig("F3 0F 11 0D ?? ?? ?? ?? 48 85 DB");
 
-        var rmiWalkIsInputEnabled1Addr = Service.SigScanner.ScanText("E8 ?? ?? ?? ?? 84 C0 75 10 38 43 3C");
-        var rmiWalkIsInputEnabled2Addr = Service.SigScanner.ScanText("E8 ?? ?? ?? ?? 84 C0 75 03 88 47 3F");
-        Service.Log($"RMIWalkIsInputEnabled1 address: 0x{rmiWalkIsInputEnabled1Addr:X}");
-        Service.Log($"RMIWalkIsInputEnabled2 address: 0x{rmiWalkIsInputEnabled2Addr:X}");
-        _rmiWalkIsInputEnabled1 = Marshal.GetDelegateForFunctionPointer<RMIWalkIsInputEnabled>(rmiWalkIsInputEnabled1Addr);
-        _rmiWalkIsInputEnabled2 = Marshal.GetDelegateForFunctionPointer<RMIWalkIsInputEnabled>(rmiWalkIsInputEnabled2Addr);
+        _rmiWalkIsInputEnabled1 = HookAddress<RMIWalkIsInputEnabled>.FnPtr("E8 ?? ?? ?? ?? 84 C0 75 10 38 43 3C");
+        _rmiWalkIsInputEnabled2 = HookAddress<RMIWalkIsInputEnabled>.FnPtr("E8 ?? ?? ?? ?? 84 C0 75 03 88 47 3F");
 
         _rmiWalkHook = new("E8 ?? ?? ?? ?? 80 7B 3E 00 48 8D 3D", RMIWalkDetour);
         _rmiFlyHook = new("E8 ?? ?? ?? ?? 0F B6 0D ?? ?? ?? ?? B8", RMIFlyDetour);
         _mcIsInputActiveHook = new("E8 ?? ?? ?? ?? 84 C0 74 09 84 DB 74 1A", MCIsInputActiveDetour);
 
-        Service.GameConfig.UiControlChanged += OnConfigChanged;
+        gameConfig.UiControlChanged += OnConfigChanged;
         UpdateLegacyMode();
+    }
+
+    async Task IHostedService.StopAsync(CancellationToken cancellationToken)
+    {
+        dalamud.RelinquishData("vnav.PathIsRunning");
+        gameConfig.UiControlChanged -= OnConfigChanged;
     }
 
     public void Dispose()
     {
-        _dalamud.RelinquishData("vnav.PathIsRunning");
-        Service.GameConfig.UiControlChanged -= OnConfigChanged;
         MovementBlocked = false;
+        AutoMovementBlocked = false;
         _mcIsInputActiveHook.Dispose();
         _rmiWalkHook.Dispose();
         _rmiFlyHook.Dispose();
@@ -101,24 +103,33 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
 
     public bool FollowPathActive()
     {
-        if (_navmeshPathIsRunning == null && _dalamud.TryGetData<bool[]>("vnav.PathIsRunning", out var data))
+        if (_navmeshPathIsRunning == null && dalamud.TryGetData<bool[]>("vnav.PathIsRunning", out var data))
             _navmeshPathIsRunning = data;
 
         return _navmeshPathIsRunning != null && _navmeshPathIsRunning[0];
     }
 
-    private void RMIWalkDetour(void* self, float* sumLeft, float* sumForward, float* sumTurnLeft, byte* haveBackwardOrStrafe, byte* a6, byte bAdditiveUnk)
+    private void RMIWalkDetour(MoveControllerSubMemberForMine* self, float* sumLeft, float* sumForward, float* sumTurnLeft, byte* haveBackwardOrStrafe, byte* a6, byte bAdditiveUnk)
     {
-        // porting-note(api12/game-7.1): upstream HEAD's "add spinning support" (commit ffe64ca7a) reads
-        // MoveControllerSubMemberForMine.Spinning at struct offset 0x94 (game-7.5-derived, UNVERIFIED on TC game 7.1 =
-        // category-C struct drift) and gates the _forcedControlState reset on bAdditiveUnk. Kept reverted to TC_ok's proven
-        // struct-free form (unconditional reset, void* self, no Spinning block). NOTE: the AutoDuty won't-approach + jitter
-        // regression was NOT caused by this detour — root cause was ClientStructsEx.BaseMoveSpeed reading 0x7118 instead of
-        // 0x7108 (MoveSpeed -> 0 -> ThetaStar gMultiplier 1/0 = +Inf; fixed + runtime-verified 2026-06-14). This revert is
-        // kept only to avoid an unverified 7.5 offset for the niche Alzadaal's Legacy auto-spin feature (dropped as a B1;
-        // restore the HEAD Spinning block + runtime-verify 0x94 on 7.1 if that one boss ever matters).
-        _forcedControlState = null;
+        if (bAdditiveUnk == 0)
+            _forcedControlState = null;
+
         _rmiWalkHook.Original(self, sumLeft, sumForward, sumTurnLeft, haveBackwardOrStrafe, a6, bAdditiveUnk);
+
+        // handling the Spinning status, during which we can only steer toward a desired safe spot
+        // all vanilla movement input is ignored in this state so we skip the rest of the override logic
+        if (self->Spinning == 1 && bAdditiveUnk == 1)
+        {
+            if (DesiredSpinDirection is { } dir && *sumLeft == 0 && *sumForward == 0)
+            {
+                var turnDir = (dir - ForwardMovementDirection()).ToDirection();
+                *sumLeft = turnDir.X;
+                *sumForward = turnDir.Z;
+                _forcedControlState = true;
+            }
+
+            return;
+        }
 
         // TODO: we really need to introduce some extra checks that PlayerMoveController::readInput does - sometimes it skips reading input, and returning something non-zero breaks stuff...
         var movementAllowed = bAdditiveUnk == 0 && _rmiWalkIsInputEnabled1(self) && _rmiWalkIsInputEnabled2(self) && !FollowPathActive();
@@ -143,7 +154,7 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
         // movement override logic
         // note: currently we follow desired direction, only if user does not have any input _or_ if manual movement is blocked
         // this allows AI mode to move even if movement is blocked (TODO: is this the right behavior? AI mode should try to avoid moving while casting anyway...)
-        var allowAuto = movementAllowed ? !MovementBlocked : misdirectionMode;
+        var allowAuto = movementAllowed ? !MovementBlocked && !AutoMovementBlocked : misdirectionMode;
         if (allowAuto && ActualMove == default && DirectionToDestination(false) is var relDir && relDir != null)
         {
             ActualMove = relDir.Value.h.ToDirection();
@@ -152,7 +163,9 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
         // misdirection override logic
         if (misdirectionMode)
         {
-            var thresholdDeg = UserMove != default ? _tweaksConfig.MisdirectionThreshold : MisdirectionThreshold.Deg;
+            var thresholdDeg = UserMove != default
+                ? (_tweaksConfig.AutoMisdirection ? _tweaksConfig.MisdirectionThreshold : 180)
+                : MisdirectionThreshold.Deg;
             if (thresholdDeg < 180)
             {
                 // note: if we are already moving, it doesn't matter what we do here, only whether 'is input active' function returns true or false
@@ -209,7 +222,7 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
         return (dirH - ForwardMovementDirection(), dirV);
     }
 
-    private Angle ForwardMovementDirection() => _legacyMode ? Camera.Instance()!.CameraAzimuth.Radians() + 180.Degrees() : GameObjectManager.Instance()->Objects.IndexSorted[0].Value->Rotation.Radians();
+    private Angle ForwardMovementDirection() => _legacyMode ? camera.CameraAzimuth.Radians() + 180.Degrees() : GameObjectManager.Instance()->Objects.IndexSorted[0].Value->Rotation.Radians();
 
     private bool PlayerHasMisdirection()
     {
@@ -217,8 +230,23 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
         var sm = player != null && player->IsCharacter() ? player->GetStatusManager() : null;
         if (sm == null)
             return false;
-        for (int i = 0; i < sm->NumValidStatuses; ++i)
+        for (var i = 0; i < sm->NumValidStatuses; ++i)
             if (sm->Status[i].StatusId is 1422 or 2936 or 3694 or 3909)
+                return true;
+        return false;
+    }
+
+    // statuses with ExclusionGroup = 67, contains all Forced March and a handful of others that act similarly (such as Hysteria)
+    static readonly uint[] ForcedMarchStatus = [296, 1257, 1626, 1681, 3629, 3719, 3737, 4167, 5174];
+
+    public bool PlayerHasForcedMarch()
+    {
+        var player = (Character*)GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
+        var sm = player != null && player->IsCharacter() ? player->GetStatusManager() : null;
+        if (sm == null)
+            return false;
+        for (var i = 0; i < sm->NumValidStatuses; ++i)
+            if (ForcedMarchStatus.Contains(sm->Status[i].StatusId))
                 return true;
         return false;
     }
@@ -226,7 +254,7 @@ public sealed unsafe class MovementOverride : BossMod.Services.IMovementOverride
     private void OnConfigChanged(object? sender, ConfigChangeEvent evt) => UpdateLegacyMode();
     private void UpdateLegacyMode()
     {
-        _legacyMode = Service.GameConfig.UiControl.TryGetUInt("MoveMode", out var mode) && mode == 1;
-        Service.Log($"Legacy mode is now {(_legacyMode ? "enabled" : "disabled")}");
+        _legacyMode = gameConfig.UiControl.TryGetUInt("MoveMode", out var mode) && mode == 1;
+        logger.Debug($"Legacy mode is now {(_legacyMode ? "enabled" : "disabled")}");
     }
 }

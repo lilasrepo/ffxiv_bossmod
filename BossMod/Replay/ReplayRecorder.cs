@@ -6,7 +6,7 @@ namespace BossMod;
 
 public sealed class ReplayRecorder : IDisposable
 {
-    public const int Version = 31;
+    public const int Version = 32;
 
     // approach copied from https://stackoverflow.com/a/2565861
     // we don't care about reversing this "encryption" step; all we care about is that each unique ContentID is mapped to a unique "random" ContentID
@@ -323,11 +323,16 @@ public sealed class ReplayRecorder : IDisposable
     private readonly Output _logger;
     private readonly EventSubscription _subscription;
 
+    public readonly string OutputPath;
+    public readonly bool Anonymous;
+
     public ReplayRecorder(WorldState ws, ReplayLogFormat format, bool logInitialState, DirectoryInfo targetDirectory, string logPrefix, bool anon)
     {
         _ws = ws;
+        Anonymous = anon;
         targetDirectory.Create();
-        Stream stream = new FileStream($"{targetDirectory.FullName}/{logPrefix}_{_ws.CurrentTime:yyyy_MM_dd_HH_mm_ss}.log", FileMode.Create, FileAccess.Write, FileShare.Read);
+        OutputPath = $"{targetDirectory.FullName}/{logPrefix}_{_ws.CurrentTime:yyyy_MM_dd_HH_mm_ss}.log";
+        Stream stream = new FileStream(OutputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
         switch (format)
         {
             case ReplayLogFormat.BinaryCompressed:

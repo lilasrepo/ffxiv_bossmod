@@ -59,14 +59,8 @@ class HoundOutOfHeavenGood(BossModule module) : Components.BaitAwayTethers(modul
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (DrawTethers && target == pc.InstanceID && CurrentBaits.Count > 0)
-        {
             foreach (var b in ActiveBaits)
-            {
-                if (Arena.Config.ShowOutlinesAndShadows)
-                    Arena.AddLine(b.Source.Position, b.Target.Position, 0xFF000000, 2);
-                Arena.AddLine(b.Source.Position, b.Target.Position, ArenaColor.Safe);
-            }
-        }
+                Arena.AddLineWithShadow(b.Source.Position, b.Target.Position, ArenaColor.Safe);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -97,14 +91,8 @@ class HoundOutOfHeavenBad(BossModule module) : Components.BaitAwayTethers(module
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         if (DrawTethers && target == pc.InstanceID && CurrentBaits.Count > 0)
-        {
             foreach (var b in ActiveBaits)
-            {
-                if (Arena.Config.ShowOutlinesAndShadows)
-                    Arena.AddLine(b.Source.Position, b.Target.Position, 0xFF000000, 2);
-                Arena.AddLine(b.Source.Position, b.Target.Position, ArenaColor.Danger);
-            }
-        }
+                Arena.AddLineWithShadow(b.Source.Position, b.Target.Position, ArenaColor.Danger);
     }
 
     public override void AddHints(int slot, Actor actor, TextHints hints)
@@ -167,17 +155,8 @@ class ViperPoisonBait(BossModule module) : Components.GenericBaitAway(module)
     }
 }
 
-class Inhale(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Inhale, 50, kind: Kind.TowardsOrigin)
-{
-    //TODO: consider testing if path is unsafe in addition to destination
-    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos) => Module.FindComponent<ViperPoisonPatterns>()?.ActiveAOEs(slot, actor).Any(z => z.Shape.Check(pos, z.Origin, z.Rotation)) ?? false;
-}
-
-class HeavingBreath(BossModule module) : Components.KnockbackFromCastTarget(module, AID.HeavingBreath, 35, kind: Kind.DirForward, stopAtWall: true)
-{
-    //TODO: consider testing if path is unsafe in addition to destination
-    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos) => Module.FindComponent<ViperPoisonPatterns>()?.ActiveAOEs(slot, actor).Any(z => z.Shape.Check(pos, z.Origin, z.Rotation)) ?? false;
-}
+class Inhale(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Inhale, 50, kind: Kind.TowardsOrigin);
+class HeavingBreath(BossModule module) : Components.KnockbackFromCastTarget(module, AID.HeavingBreath, 35, kind: Kind.DirForward, stopAtWall: true);
 
 class Glossolalia(BossModule module) : Components.RaidwideCast(module, AID.Glossolalia);
 class Rend(BossModule module) : Components.SingleTargetDelayableCast(module, AID.Rend);

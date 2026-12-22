@@ -223,9 +223,7 @@ class P1Arrow(BossModule module) : BossComponent(module)
     {
         foreach (var arr in _arrows)
         {
-            if (Arena.Config.ShowOutlinesAndShadows)
-                Arena.AddCircle(arr.Position, 2, 0xFF000000, 2);
-            Arena.AddCircle(arr.Position, 2, ArenaColor.Danger);
+            Arena.AddCircleWithShadow(arr.Position, 2, ArenaColor.Danger);
             Arena.AddLine(arr.Position + new WDir(0, 1).Rotate(arr.Rotation), arr.Position + new WDir(1, 0).Rotate(arr.Rotation), ArenaColor.Danger);
             Arena.AddLine(arr.Position + new WDir(0, 1).Rotate(arr.Rotation), arr.Position + new WDir(-1, 0).Rotate(arr.Rotation), ArenaColor.Danger);
             Arena.AddLine(arr.Position + new WDir(0, 1).Rotate(arr.Rotation), arr.Position + new WDir(0, -1).Rotate(arr.Rotation), ArenaColor.Danger);
@@ -359,7 +357,7 @@ class P1StatueGaze : Components.GenericGaze
             yield return new(_source.Value, _activation);
     }
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == 0x1EBFBE && state == 0x00400080)
         {

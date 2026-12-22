@@ -1,22 +1,39 @@
 ﻿using System.IO;
+using System.Text.Json;
 
 namespace BossMod;
 
-// [TC] Minimal storage-dir helper. Upstream's full ReplayHistory.cs also declares
-// `record struct ReplayMemory` (identical to the one TC's pinned ReplayManagementConfig.cs owns
-// -> CS0101 duplicate) plus Load/Save via Service.PluginLog. TC keeps only GetStorageDir(), the
-// single ReplayHistory member referenced in the tree (ObstacleMapManager). Pinned via
-// .walkback-paths so the upstream full version can't reintroduce the duplicate on a refresh.
+public record struct ReplayMemory(string Path, bool IsOpen, DateTime PlaybackPosition);
+
 public class ReplayHistory
 {
-    public static DirectoryInfo GetStorageDir()
-    {
-        // [TC] delegate to Plugin.GetStorageDir() so the storage path has exactly one definition
-        // (upstream repeats the literal here). See the comment there for why TC is not on "vbm".
-        var dir = new DirectoryInfo(Plugin.GetStorageDir());
-        if (!dir.Exists)
-            dir.Create();
+    public List<ReplayMemory> History = [];
 
-        return dir;
+    public static ReplayHistory Load()
+    {
+        var file = Path.Combine(Plugin.GetStorageDir(), "replay-history.json");
+        try
+        {
+            using var stream = Utils.OpenShareable(file);
+            var m = JsonSerializer.Deserialize<List<ReplayMemory>>(stream);
+            return new() { History = m! };
+        }
+        catch (Exception ex)
+        {
+            if (ex is JsonException or IOException)
+            {
+                Service.PluginLog.Warning(ex, "Unable to load replay history");
+                return new() { History = [] };
+            }
+
+            throw;
+        }
+    }
+
+    public void Save()
+    {
+        var file = Path.Combine(Plugin.GetStorageDir(), "replay-history.json");
+        using var stream = File.Create(file);
+        JsonSerializer.Serialize(stream, History);
     }
 }

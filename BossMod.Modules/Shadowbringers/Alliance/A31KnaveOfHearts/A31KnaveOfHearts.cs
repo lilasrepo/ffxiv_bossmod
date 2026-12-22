@@ -77,7 +77,7 @@ class Blocks(BossModule module) : Components.GenericAOEs(module, AID.BlockSpawn)
             _pendingBlocks.Add(caster);
     }
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == 0x1EA1A1)
         {
@@ -133,7 +133,7 @@ class Lunge(BossModule module) : Components.Knockback(module, AID.Lunge)
         if (_casters.FirstOrDefault() is { } source && !IsImmune(slot, Module.CastFinishAt(source.CastInfo)))
         {
             var safeRects = ShapeDistance.Union([.. _blocks.BlockCenters.Select(c => ShapeDistance.Rect(c, source.Rotation + 180.Degrees(), 60, 0, 4))]);
-            hints.AddForbiddenZone(p => -safeRects(p), Module.CastFinishAt(source.CastInfo));
+            hints.AddForbiddenZone(p => -safeRects.Call(p), Module.CastFinishAt(source.CastInfo));
         }
     }
 
@@ -153,7 +153,7 @@ class Lunge(BossModule module) : Components.Knockback(module, AID.Lunge)
     }
 }
 class MagicBarrage(BossModule module) : Components.StandardAOEs(module, AID.MagicBarrage, new AOEShapeRect(61, 2.5f), maxCasts: 6);
-class Energy(BossModule module) : Components.Voidzone(module, 2, OID.Energy, e => e.IsDead, 10);
+class Energy(BossModule module) : Components.Voidzone(module, 2, OID.Energy, e => e.IsDead, moveHintLength: 10);
 
 class A31KnaveOfHeartsStates : StateMachineBuilder
 {
@@ -174,4 +174,3 @@ class A31KnaveOfHeartsStates : StateMachineBuilder
 
 [ModuleInfo(GroupType = BossModuleInfo.GroupType.CFC, GroupID = 779, NameID = 9955)]
 public class A31KnaveOfHearts(ModuleInit init) : BossModule(init, new(-800, -724.40625f), new ArenaBoundsSquare(30));
-

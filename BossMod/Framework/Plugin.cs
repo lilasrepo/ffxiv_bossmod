@@ -1,538 +1,187 @@
+using Autofac;
+using Autofac.Features.AttributeFilters;
+using BossMod.ActionTweaks;
+using BossMod.ActionTweaks.CustomCombos;
+using BossMod.AI;
 using BossMod.Autorotation;
-using Dalamud.Common;
-using Dalamud.Game;
-using Dalamud.Game.ClientState.Conditions;
+using BossMod.Interfaces;
+using BossMod.Pathfinding;
+using BossMod.Services;
+using DalaMock.Host.Hosting;
+using DalaMock.Host.Mediator;
+using DalaMock.Shared.Extensions;
+using DalaMock.Shared.Interfaces;
+using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Client.Game.Event;
-using FFXIVClientStructs.FFXIV.Client.Game.Fate;
+using Microsoft.Extensions.DependencyInjection;
 using System.IO;
-using BossMod.ReplayAnalysis;
 using System.Reflection;
-using System.Threading.Tasks;
 
 namespace BossMod;
 
-public sealed class Plugin : IDalamudPlugin
+public enum Keys
+{
+    PresetDatabase,
+    DefaultPresetsFile,
+    PlanDatabase,
+    PlanManifest,
+    ConfigDirectory,
+    ReplayDirectory,
+    BitmapDirectory
+}
+
+public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud), IDalamudPlugin // porting-note(TC): see TcHosting/HostedPlugin.tc.cs
 {
     public string Name => "Boss Mod";
 
-    private readonly RotationDatabase _rotationDB;
-    private readonly WorldState _ws;
-    private readonly AIHints _hints;
-    private readonly BossModuleManager _bossmod;
-    private readonly ZoneModuleManager _zonemod;
-    private readonly AIHintsBuilder _hintsBuilder;
-    private readonly MovementOverride _movementOverride;
-    private readonly ActionManagerEx _amex;
-    private readonly WorldStateGameSync _wsSync;
-    private readonly RotationModuleManager _rotation;
-    private readonly AI.AIManager _ai;
-    private readonly IPCProvider _ipc;
-    private readonly DTRProvider _dtr;
-    private readonly SlashCommandProvider _slashCmd;
-    private readonly MultiboxManager _mbox;
-    private TimeSpan _prevUpdateTime;
-    private DateTime _throttleJump;
-    private DateTime _throttleInteract;
-    private DateTime _throttleFateSync;
-    private DateTime _throttleLeaveDuty;
-    private readonly PackLoader _packs;
-
-    // windows
-    private readonly ConfigUI _configUI; // TODO: should be a proper window!
-    private readonly BossModuleMainWindow _wndBossmod;
-    private readonly BossModuleHintsWindow _wndBossmodHints;
-    private readonly ZoneModuleWindow _wndZone;
-    private readonly ReplayManagementWindow _wndReplay;
-    private readonly UIRotationWindow _wndRotation;
-    private readonly AI.AIWindow _wndAI;
-    private readonly MainDebugWindow _wndDebug;
-
-    public unsafe Plugin(IDalamudPluginInterface dalamud, ICommandManager commandManager, ISigScanner sigScanner, IDataManager dataManager)
+    public override HostedPluginOptions ConfigureOptions() => new() { UseMediatorService = true };
+    public override void ConfigureContainer(ContainerBuilder containerBuilder)
     {
-        if (!dalamud.ConfigDirectory.Exists)
-            dalamud.ConfigDirectory.Create();
-        var dalamudRoot = dalamud.GetType().Assembly.
-                GetType("Dalamud.Service`1", true)!.MakeGenericType(dalamud.GetType().Assembly.GetType("Dalamud.Dalamud", true)!).
-                GetMethod("Get")!.Invoke(null, BindingFlags.Default, null, [], null);
-        var dalamudStartInfo = dalamudRoot?.GetType().GetProperty("StartInfo", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(dalamudRoot) as DalamudStartInfo;
-        var gameVersion = dalamudStartInfo?.GameVersion?.ToString() ?? "unknown";
+        containerBuilder.RegisterSingletonSelfAndInterfaces<ModulePackService>();
+
+        ConfigureExtra(containerBuilder);
+
+        var autorotRoot = Path.Join(GetStorageDir(), "autorot");
+        containerBuilder.Register(ctx => new FileInfo(Path.Join(ctx.Resolve<IDalamudPluginInterface>().AssemblyLocation.DirectoryName, "DefaultRotationPresets.json")))
+            .Keyed<FileInfo>(Keys.DefaultPresetsFile);
+        containerBuilder.Register(ctx => new FileInfo(Path.Join(autorotRoot, "presets.db.json")))
+            .Keyed<FileInfo>(Keys.PresetDatabase);
+        containerBuilder.Register(ctx => new DirectoryInfo(Path.Join(autorotRoot, "plans")))
+            .Keyed<DirectoryInfo>(Keys.PlanDatabase);
+        containerBuilder.Register(ctx => new FileInfo(Path.Join(autorotRoot, "plans.manifest.json")))
+            .Keyed<FileInfo>(Keys.PlanManifest);
+        containerBuilder.Register(ctx => new DirectoryInfo(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ConfigDirectory).FullName, "replays")))
+            .Keyed<DirectoryInfo>(Keys.ReplayDirectory);
+        containerBuilder.Register(ctx => new DirectoryInfo(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ConfigDirectory).FullName, "obstacles")))
+            .Keyed<DirectoryInfo>(Keys.BitmapDirectory);
+
+        // lower level stuff
+        containerBuilder.Register(ctx => new ReplayVisualization.GaugeVisualizer(ctx.Resolve<IUiBuilder>().FontAtlas)).SingleInstance();
+        containerBuilder.Register(_ => Serialization.BuildSerializationOptions()).SingleInstance();
+        containerBuilder.Register(scope =>
+        {
+            var dalamud = scope.Resolve<IDalamudPluginInterface>();
+
+            var configRoot = new ConfigRoot(dalamud.ConfigFile);
+            configRoot.PreviousAssemblyVersion = configRoot.AssemblyVersion;
+            configRoot.AssemblyVersion = Assembly.GetExecutingAssembly().GetName().Version!;
+
+            return configRoot;
+        }).SingleInstance();
+
+        // global plugin state stuff
+        containerBuilder.RegisterSingletonSelfAndInterfaces<PresetDatabase>().WithAttributeFiltering();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<PlanDatabase>().WithAttributeFiltering();
+        containerBuilder.RegisterSingletonSelf<RotationDatabase>();
+        containerBuilder.RegisterSingletonSelf<ObstacleMapManager>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<ReplayManager>().WithAttributeFiltering();
+
+        // everything defined in this section is created on demand during replay parsing/viewing
+        containerBuilder.RegisterType<BossModuleManager>().InstancePerLifetimeScope();
+        containerBuilder.RegisterType<RotationModuleManager>().InstancePerLifetimeScope();
+        containerBuilder.RegisterType<ZoneModuleManager>().InstancePerLifetimeScope();
+        containerBuilder.RegisterType<AIHintsBuilder>().InstancePerLifetimeScope();
+        containerBuilder.RegisterType<AIHints>().InstancePerLifetimeScope();
+        containerBuilder.RegisterType<ConfigUI>().InstancePerLifetimeScope().WithAttributeFiltering();
+
+        containerBuilder.RegisterSingletonSelfAndInterfaces<DtrService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<IpcService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<TickService>().WithAttributeFiltering();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<UploadService>();
+
+        containerBuilder.RegisterBuildCallback(scope =>
+        {
+            var dalamud = scope.Resolve<IDalamudPluginInterface>();
+
+            dalamud.Create<Service>();
+
+            Service.IsDev = dalamud.IsDev;
+
+            Service.Config = scope.Resolve<ConfigRoot>();
+            Service.LuminaGameData = scope.Resolve<IDataManager>().GameData;
+            Service.Mediator = scope.Resolve<MediatorService>();
+            Service.GaugeVisualizer = scope.Resolve<ReplayVisualization.GaugeVisualizer>();
+            Service.UiBuilder = scope.Resolve<IUiBuilder>();
+            Service.PluginInterface = dalamud;
+
+            // register builtin config nodes
+            scope.Resolve<ModulePackService>().ReloadAll([], [Assembly.GetExecutingAssembly()]);
+
+            Service.Camera = scope.Resolve<ICamera>();
+            Service.Shadowcast = scope.Resolve<IShadowcast>();
+            Service.BitmapDirectory = scope.ResolveKeyed<DirectoryInfo>(Keys.BitmapDirectory);
+
+            Service.WindowSystem = scope.Resolve<IWindowSystemFactory>().Create("vbm");
+        });
+    }
+    public override void ConfigureServices(IServiceCollection serviceCollection) { }
+
+    // porting-note(TC): not upstream's "vbm" -- the international client on the same machine uses that directory, and its net10 /
+    // game-7.5 module packs and presets must never be picked up here (nor ours there)
+    public static string GetStorageDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vbm-tc");
+
+    public virtual void ConfigureExtra(ContainerBuilder containerBuilder)
+    {
+        containerBuilder.Register(ctx => ctx.Resolve<IDalamudPluginInterface>().ConfigDirectory).Keyed<DirectoryInfo>(Keys.ConfigDirectory);
+
+        containerBuilder.RegisterSingletonSelfAndInterfaces<ActionManagerEx>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<AutorotationSuggestions>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<SlotComboService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<ComboHotbarService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<TurboHotbars>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<MovementOverride>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<WorldStateGameSync>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<HintExecutor>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<Camera>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<Shadowcast>();
+
+        containerBuilder.RegisterSingletonSelfAndInterfaces<AutoBitmapService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<PingService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<SaveConfigService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<SlashCommandService>();
+        containerBuilder.RegisterSingletonSelfAndInterfaces<OverlayService>();
+
+        // porting-note(TC): legacy AI engine (AI/AIManager + AIBehaviour + AIController), kept in place of upstream's FollowSlot preset
+        containerBuilder.RegisterSingletonSelf<AIManager>();
+
+        containerBuilder.RegisterSingletonSelf<CustomComboTab>();
+        containerBuilder.RegisterSingletonSelf<MainDebugWindow>();
+
+        // global worldstate
+        containerBuilder.Register(scope =>
+        {
+            unsafe
+            {
+                return new WorldState(
+                    (ulong)FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->PerformanceCounterFrequency,
+                    scope.Resolve<IDataManager>().GameData.Repositories["ffxiv"].Version
+                );
+            }
+        }).SingleInstance();
+
+        containerBuilder.RegisterBuildCallback(ctx =>
+        {
+            unsafe
+            {
+                MultiboxUnlock.Exec(ctx.Resolve<IPluginLog>());
+            }
+        });
 
 #if LOCAL_CS
-        if (sigScanner == null) // nonexistent in mock environment
-            return;
+        containerBuilder.RegisterBuildCallback(ctx =>
+        {
+            var sigScanner = ctx.Resolve<ISigScanner>();
+            var dataManager = ctx.Resolve<IDataManager>();
+            var dalamud = ctx.Resolve<IDalamudPluginInterface>();
+            var logger = ctx.Resolve<IPluginLog>();
 
-        InteropGenerator.Runtime.Resolver.GetInstance.Setup(sigScanner.SearchBase, dataManager.GameData.Repositories["ffxiv"].Version, new(dalamud.ConfigDirectory.FullName + "/cs.json"));
-        FFXIVClientStructs.Interop.Generated.Addresses.Register();
-        InteropGenerator.Runtime.Resolver.GetInstance.Resolve();
+            logger.Info("LOCAL_CS: initializing our custom address resolver");
+
+            InteropGenerator.Runtime.Resolver.GetInstance.Setup(sigScanner.SearchBase, dataManager.GameData.Repositories["ffxiv"].Version, new(dalamud.ConfigDirectory.FullName + "/cs.json"));
+            FFXIVClientStructs.Interop.Generated.Addresses.Register();
+            InteropGenerator.Runtime.Resolver.GetInstance.Resolve();
+        });
 #endif
-
-        dalamud.Create<Service>();
-        Service.IsDev = dalamud.IsDev;
-        Service.LogHandlerDebug = (string msg) => Service.Logger.Debug(msg);
-        Service.LogHandlerVerbose = (string msg) => Service.Logger.Verbose(msg);
-        Service.LuminaGameData = dataManager.GameData;
-        Service.WindowSystem = new("vbm");
-        //Service.Device = pluginInterface.UiBuilder.Device;
-        Service.Condition.ConditionChange += OnConditionChanged;
-        MultiboxUnlock.Exec();
-
-        // porting-note: upstream (TickService) constructs ConfigRoot from the file and seeds every
-        // registry with the main assembly before the pack loader adds the module packs.
-        Service.Config = new(dalamud.ConfigFile);
-        Service.Config.Reload([], [Assembly.GetExecutingAssembly()]);
-        BossModuleRegistry.Reload([], [Assembly.GetExecutingAssembly()]);
-        RotationModuleRegistry.Reload([], [Assembly.GetExecutingAssembly()]);
-        ZoneModuleRegistry.Reload([], [Assembly.GetExecutingAssembly()]);
-        AnalyzerRegistry.Reload([], [Assembly.GetExecutingAssembly()]);
-        Service.Config.Modified.Subscribe(() => Task.Run(() => Service.Config.SaveToFile(dalamud.ConfigFile)));
-
-        ActionDefinitions.Instance.UnlockCheck = QuestUnlocked; // ensure action definitions are initialized and set unlock check functor (we don't really store the quest progress in clientstate, for now at least)
-
-        MigratePlans(dalamud.ConfigDirectory.FullName);
-        CopyLibraries(dalamud.AssemblyLocation);
-
-        _packs = new();
-
-        var qpf = (ulong)FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->PerformanceCounterFrequency;
-        _rotationDB = new(new(Path.Join(GetStorageDir(), "autorot")), new(dalamud.AssemblyLocation.DirectoryName! + "/DefaultRotationPresets.json"), _packs);
-        _ws = new(qpf, gameVersion);
-        _hints = new();
-        _bossmod = new(_ws);
-        _zonemod = new(_ws);
-        _hintsBuilder = new(_ws, _bossmod, _zonemod);
-        _movementOverride = new(dalamud);
-        _amex = new(_ws, _hints, _movementOverride);
-        _wsSync = new(_ws, _amex, new Network.PingTracker(Service.Logger)); // porting-note(api13): tracker is never Run() on TC, so LastRTT stays 0 (see PingTracker.Fetch)
-        _rotation = new(_rotationDB, _bossmod, _hints);
-        _ai = new(_rotation, _amex, _movementOverride);
-        _ipc = new(_rotation, _hintsBuilder.Obstacles);
-        _dtr = new(_rotation, _ai);
-        _slashCmd = new(commandManager, "/vbm");
-        _mbox = new(_rotation, _ws);
-
-        var replayDir = new DirectoryInfo(dalamud.ConfigDirectory.FullName + "/replays");
-        _configUI = new(Service.Config, _ws, replayDir, _rotationDB);
-        _wndBossmod = new(_bossmod, _zonemod, _hints);
-        _wndBossmodHints = new(_bossmod, _zonemod, _hints);
-        _wndZone = new(_zonemod);
-        _wndReplay = new(_ws, _bossmod, _rotationDB, replayDir);
-        _wndRotation = new(_rotation, _amex, () => OpenConfigUI("Autorotation Presets"));
-        _wndAI = new(_ai);
-        _wndDebug = new(_ws, _rotation, _zonemod, _amex, _movementOverride, _hintsBuilder, dalamud) { IsOpen = false };
-
-        dalamud.UiBuilder.DisableAutomaticUiHide = true;
-        dalamud.UiBuilder.Draw += DrawUI;
-        dalamud.UiBuilder.OpenMainUi += () => OpenConfigUI();
-        dalamud.UiBuilder.OpenConfigUi += () => OpenConfigUI();
-        RegisterSlashCommands();
-
-        _ = new ConfigChangelogWindow();
     }
-
-    public void Dispose()
-    {
-        Service.Condition.ConditionChange -= OnConditionChanged;
-        _wndDebug.Dispose();
-        _wndAI.Dispose();
-        _wndRotation.Dispose();
-        _wndReplay.Dispose();
-        _wndZone.Dispose();
-        _wndBossmodHints.Dispose();
-        _wndBossmod.Dispose();
-        _configUI.Dispose();
-        _rotationDB.Dispose();
-        _mbox.Dispose();
-        _slashCmd.Dispose();
-        _dtr.Dispose();
-        _ipc.Dispose();
-        _ai.Dispose();
-        _rotation.Dispose();
-        _wsSync.Dispose();
-        _amex.Dispose();
-        _movementOverride.Dispose();
-        _hintsBuilder.Dispose();
-        _zonemod.Dispose();
-        _bossmod.Dispose();
-        _packs.Dispose();
-    }
-
-    // upstream TickService.MigratePlans: autorot plans moved from the Dalamud config dir to %AppData%bm
-    private static void MigratePlans(string pluginConfigDir)
-    {
-        var source = Path.Join(pluginConfigDir, "autorot");
-
-        // no autorot dir means fresh install
-        if (!Path.Exists(source))
-        {
-            Service.PluginLog.Verbose($"[Migrator] No configs, nothing to do.");
-            return;
-        }
-
-        var destination = Path.Join(GetStorageDir(), "autorot");
-
-        if (File.Exists(Path.Join(destination, ".migrate-ok")))
-        {
-            Service.PluginLog.Verbose($"[Migrator] Nothing to do.");
-            return;
-        }
-
-        Utils.CopyRecursive(source, destination);
-
-        File.Create(Path.Join(destination, ".migrate-ok"));
-
-        Service.Log($"[Migrator] Done.");
-    }
-
-    // upstream TickService.CopyLibraries: seed the pack directory from the plugin folder on every load
-    private static void CopyLibraries(FileInfo assemblyLocation)
-    {
-        var modulesDir = Path.Join(GetStorageDir(), "modules");
-        var assemblyDir = assemblyLocation.DirectoryName!;
-
-        Directory.CreateDirectory(modulesDir);
-
-        void copy(string filename)
-        {
-            var src = Path.Join(assemblyDir, filename);
-            if (File.Exists(src))
-                File.Copy(src, Path.Join(modulesDir, filename), true);
-            else
-                Service.PluginLog.Verbose($"{filename} missing from assembly directory, is this a dev build?");
-        }
-
-        copy("BossMod.Autorotation.dll");
-        copy("BossMod.Modules.dll");
-        copy("BossMod.Ultimate.dll");
-    }
-
-    private void RegisterSlashCommands()
-    {
-        _slashCmd.SetSimpleHandler("show boss mod settings UI", () => OpenConfigUI());
-        _slashCmd.AddSubcommand("r").SetSimpleHandler("show/hide replay management window", () => _wndReplay.SetVisible(!_wndReplay.IsOpen));
-        RegisterAutorotationSlashCommands(_slashCmd.AddSubcommand("ar"));
-        RegisterAISlashCommands(_slashCmd.AddSubcommand("ai"));
-        _slashCmd.AddSubcommand("cfg").SetComplexHandler("<config-type> <field> [<value>]", "query or modify configuration setting", args =>
-        {
-            var output = Service.Config.ConsoleCommand(args);
-            foreach (var msg in output)
-                Service.ChatGui.Print(msg);
-            return true;
-        });
-        _slashCmd.AddSubcommand("d").SetSimpleHandler("show debug UI", _wndDebug.OpenAndBringToFront);
-        _slashCmd.AddSubcommand("gc").SetSimpleHandler("execute C# garbage collector", () =>
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-        });
-
-        _slashCmd.Register();
-        _slashCmd.RegisterAlias("/vbmai", "ai"); // TODO: deprecated
-    }
-
-    private void RegisterAutorotationSlashCommands(SlashCommandHandler cmd)
-    {
-        void SetOrToggle(Preset preset, bool toggle, bool exclusive)
-        {
-            if (toggle)
-            {
-                var verb = _rotation.Presets.Contains(preset) ? "disables" : "enables";
-                Service.Log($"Console: toggle {verb} preset '{preset.Name}'");
-                _rotation.Toggle(preset, exclusive);
-            }
-            else
-            {
-                Service.Log($"Console: set activates preset '{preset.Name}'");
-                _rotation.Activate(preset, exclusive);
-            }
-        }
-
-        void SetOrToggleByName(ReadOnlySpan<char> presetName, bool toggle, bool exclusive)
-        {
-            var preset = _rotation.Database.Presets.FindPresetByName(presetName);
-            if (preset != null)
-                SetOrToggle(preset, toggle, exclusive);
-            else
-                Service.ChatGui.PrintError($"Failed to find preset '{presetName}'");
-        }
-
-        void ClearByName(ReadOnlySpan<char> presetName)
-        {
-            var preset = _rotation.Database.Presets.FindPresetByName(presetName);
-            if (preset != null)
-            {
-                Service.Log($"Console: unset deactivates preset '{preset.Name}'");
-                _rotation.Deactivate(preset);
-            }
-            else
-                Service.ChatGui.PrintError($"Failed to find preset '{presetName}'");
-        }
-
-        cmd.SetSimpleHandler("toggle autorotation ui", () => _wndRotation.SetVisible(!_wndRotation.IsOpen));
-        cmd.AddSubcommand("clear").SetSimpleHandler("clear current preset; autorotation will do nothing unless plan is active", () =>
-        {
-            Service.Log($"Console: clearing autorotation preset(s) '{_rotation.PresetNames}'");
-            _rotation.Clear();
-        });
-        cmd.AddSubcommand("disable").SetSimpleHandler("force disable autorotation; no actions will be executed automatically even if plan is active", () =>
-        {
-            Service.Log($"Console: force-disabling from presets '{_rotation.PresetNames}'");
-            _rotation.SetForceDisabled();
-        });
-        cmd.AddSubcommand("set").SetComplexHandler("<preset>", "start executing specified preset, and deactivate others", preset =>
-        {
-            SetOrToggleByName(preset, false, true);
-            return true;
-        });
-        var toggle = cmd.AddSubcommand("toggle");
-        toggle.SetSimpleHandler("force disable autorotation if not already; otherwise clear overrides", () => SetOrToggle(RotationModuleManager.ForceDisable, true, true));
-        toggle.SetComplexHandler("<preset>", "start executing specified preset unless it's already active; clear otherwise", preset =>
-        {
-            SetOrToggleByName(preset, true, true);
-            return true;
-        });
-
-        cmd.AddSubcommand("activate").SetComplexHandler("<preset>", "add specified preset to active list", preset =>
-        {
-            SetOrToggleByName(preset, false, false);
-            return true;
-        });
-        cmd.AddSubcommand("deactivate").SetComplexHandler("<preset>", "remove specified preset from active list", preset =>
-        {
-            ClearByName(preset);
-            return true;
-        });
-        cmd.AddSubcommand("togglemulti").SetComplexHandler("<preset>", "if specified preset is in active list, disable it, otherwise enable it", preset =>
-        {
-            SetOrToggleByName(preset, true, false);
-            return true;
-        });
-    }
-
-    private void RegisterAISlashCommands(SlashCommandHandler cmd)
-    {
-        cmd.SetSimpleHandler("toggle AI ui", () => _wndAI.SetVisible(!_wndAI.IsOpen));
-        cmd.AddSubcommand("on").SetSimpleHandler("enable AI mode", () => _ai.Enabled = true);
-        cmd.AddSubcommand("off").SetSimpleHandler("disable AI mode", () => _ai.Enabled = false);
-        cmd.AddSubcommand("toggle").SetSimpleHandler("toggle AI mode", () => _ai.Enabled ^= true);
-        cmd.AddSubcommand("follow").SetComplexHandler("<name>/slot<N>", "enable AI mode and follow party member with specified name or at specified slot", masterString =>
-        {
-            // porting-note: the handler now receives a ReadOnlySpan<char>, and PartyState.FindSlot
-            // only takes an instance id -- resolve the name the way upstream's own handler does.
-            var ms = masterString.ToString();
-            var masterSlot = masterString.StartsWith("slot", StringComparison.OrdinalIgnoreCase)
-                ? int.Parse(masterString[4..]) - 1
-                : Array.FindIndex(_ws.Party.Members, m => _ws.Actors.Find(m.InstanceId)?.Name == ms);
-            if (_ws.Party[masterSlot] != null)
-            {
-                _ai.SwitchToFollow(masterSlot);
-                _ai.Enabled = true;
-            }
-            else
-            {
-                Service.ChatGui.PrintError($"[AI] [Follow] Error: can't find {masterString} in our party");
-            }
-            return true;
-        });
-
-        // TODO: this should really be removed, it's a weird synonym for /vbm cfg AIConfig ...
-        cmd.SetComplexHandler("", "", args =>
-        {
-            Span<Range> ranges = stackalloc Range[2];
-            var numRanges = args.Split(ranges, ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (numRanges == 1)
-            {
-                // toggle
-                var value = Service.Config.ConsoleCommand($"AIConfig {args}");
-                return bool.TryParse(value[0], out var boolValue) && Service.Config.ConsoleCommand($"AIConfig {args} {!boolValue}").Count == 0;
-            }
-            else if (numRanges == 2)
-            {
-                // set
-                var value = args[ranges[1]];
-                if (value.Equals("on", StringComparison.InvariantCultureIgnoreCase))
-                    value = "true";
-                else if (value.Equals("off", StringComparison.InvariantCultureIgnoreCase))
-                    value = "false";
-                return Service.Config.ConsoleCommand($"AIConfig {args[ranges[0]]} {value}").Count == 0;
-            }
-            return false;
-        });
-    }
-
-    private void VbmaiHandler(string _, string __)
-    {
-        Service.ChatGui.PrintError("/vbmai: Legacy AI mode is deprecated. Please use /vbm cfg AIConfig (args...) instead. This command will be removed in a future update.");
-    }
-
-    private void OpenConfigUI(string showTab = "")
-    {
-        _configUI.ShowTab(showTab);
-        _ = new UISimpleWindow("Boss Mod Settings", _configUI.Draw, true, new(300, 300));
-    }
-
-    private unsafe void DrawUI()
-    {
-        var tsStart = DateTime.Now;
-        var moveImminent = _movementOverride.IsMoveRequested() && (!_amex.Config.PreventMovingWhileCasting || _movementOverride.IsForceUnblocked());
-
-        _dtr.Update();
-        Camera.Instance()?.Update();
-        _wsSync.Update(_prevUpdateTime);
-        _bossmod.Update();
-        _zonemod.ActiveModule?.Update();
-        _hintsBuilder.Update(_hints, PartyState.PlayerSlot, moveImminent);
-        _amex.QueueManualActions();
-        _rotation.Update(_amex.AnimationLockDelayEstimate, _movementOverride.IsMoving(), Service.Condition[ConditionFlag.DutyRecorderPlayback]);
-        _ai.Update();
-        _amex.FinishActionGather();
-
-        bool uiHidden = Service.GameGui.GameUiHidden || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Service.Condition[ConditionFlag.WatchingCutscene78] || Service.Condition[ConditionFlag.WatchingCutscene];
-        if (!uiHidden)
-        {
-            Service.WindowSystem?.Draw();
-        }
-
-        ExecuteHints();
-
-        Camera.Instance()?.DrawWorldPrimitives();
-        _prevUpdateTime = DateTime.Now - tsStart;
-    }
-
-    private unsafe bool QuestUnlocked(uint link)
-    {
-        // see ActionManager.IsActionUnlocked
-        var gameMain = FFXIVClientStructs.FFXIV.Client.Game.GameMain.Instance();
-        return link == 0
-            || Service.LuminaRow<Lumina.Excel.Sheets.TerritoryType>(gameMain->CurrentTerritoryTypeId)?.TerritoryIntendedUse.RowId == 31 // deep dungeons check is hardcoded in game
-            || FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance()->IsUnlockLinkUnlockedOrQuestCompleted(link);
-    }
-
-    private unsafe void ExecuteHints()
-    {
-        _movementOverride.DesiredDirection = _hints.ForcedMovement;
-        _movementOverride.MisdirectionThreshold = _hints.MisdirectionThreshold;
-        _movementOverride.DesiredSpinDirection = _hints.SpinDirection;
-
-        var targetSystem = FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance();
-        SetTarget(_hints.ForcedTarget, &targetSystem->Target);
-        SetTarget(_hints.ForcedFocusTarget, &targetSystem->FocusTarget);
-
-        foreach (var s in _hints.StatusesToCancel)
-        {
-            var res = FFXIVClientStructs.FFXIV.Client.Game.StatusManager.ExecuteStatusOff(s.statusId, s.sourceId != 0 ? (uint)s.sourceId : 0xE0000000);
-            Service.Log($"[ExecHints] Canceling status {s.statusId} from {s.sourceId:X} -> {res}");
-        }
-        if (_hints.WantJump && _ws.CurrentTime > _throttleJump)
-        {
-            //Service.Log($"[ExecHints] Jumping...");
-            FFXIVClientStructs.FFXIV.Client.Game.ActionManager.Instance()->UseAction(FFXIVClientStructs.FFXIV.Client.Game.ActionType.GeneralAction, 2);
-            _throttleJump = _ws.FutureTime(0.1f);
-        }
-
-        if (_hints.ShouldLeaveDuty && _ws.CurrentTime >= _throttleLeaveDuty)
-        {
-            EventFramework.LeaveCurrentContent(false);
-            _throttleLeaveDuty = _ws.FutureTime(1.0f);
-        }
-
-        if (CheckInteractRange(_ws.Party.Player(), _hints.InteractWithTarget))
-        {
-            // many eventobj interactions "immediately" start some cast animation (delayed by server roundtrip), and if we keep trying to move toward the target after sending the interact request, it will be canceled and force us to start over
-            _movementOverride.DesiredDirection = default;
-
-            if (_amex.EffectiveAnimationLock == 0 && _ws.CurrentTime >= _throttleInteract)
-            {
-                FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance()->InteractWithObject(GetActorObject(_hints.InteractWithTarget), false);
-                _throttleInteract = _ws.FutureTime(0.1f);
-            }
-        }
-
-        HandleFateSync();
-    }
-
-    private unsafe void SetTarget(Actor? target, FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject** targetPtr)
-    {
-        if (target == null || !target.IsTargetable)
-            return;
-
-        var obj = GetActorObject(target);
-
-        // 50 in-game units is the maximum distance before nameplates stop rendering (making the mob effectively untargetable)
-        // targeting a mob that isn't visible is bad UX
-        if (_ws.Party.Player() is { } player)
-        {
-            var distSq = (player.PosRot.XYZ() - target.PosRot.XYZ()).LengthSquared();
-            if (distSq < 2500)
-                *targetPtr = obj;
-        }
-    }
-
-    private unsafe bool CheckInteractRange(Actor? player, Actor? target)
-    {
-        var playerObj = GetActorObject(player);
-        var targetObj = GetActorObject(target);
-        if (playerObj == null || targetObj == null)
-            return false;
-
-        // treasure chests have no client-side interact range check at all; just assume they use the standard "small" range, seems to be accurate from testing
-        if (targetObj->ObjectKind is FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Treasure)
-            return player?.DistanceToHitbox(target) <= 2.09f;
-
-        return EventFramework.Instance()->CheckInteractRange(playerObj, targetObj, 1, false);
-    }
-
-    private unsafe void HandleFateSync()
-    {
-        var fm = FateManager.Instance();
-        var fate = fm->CurrentFate;
-        if (fate == null)
-            return;
-
-        var shouldDoSomething = _hints.WantFateSync switch
-        {
-            AIHints.FateSync.Enable => !fm->IsSyncedToFate(fate),
-            AIHints.FateSync.Disable => fm->IsSyncedToFate(fate),
-            _ => false
-        };
-
-        if (shouldDoSomething && _ws.CurrentTime >= _throttleFateSync)
-        {
-            fm->LevelSync();
-            _throttleFateSync = _ws.FutureTime(0.5f);
-        }
-    }
-
-    private unsafe FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* GetActorObject(Actor? actor)
-    {
-        if (actor == null)
-            return null;
-
-        var obj = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectManager.Instance()->Objects.IndexSorted[actor.SpawnIndex].Value;
-        if (obj == null)
-            return null;
-
-        if (obj->EntityId != actor.InstanceID)
-            Service.Log($"[ExecHints] Unexpected actor: expected {actor.InstanceID:X} at #{actor.SpawnIndex}, but found {obj->EntityId:X}");
-
-        return obj;
-    }
-
-    private void OnConditionChanged(ConditionFlag flag, bool value)
-    {
-        Service.Log($"Condition change: {flag}={value}");
-    }
-
-    // [TC] "vbm-tc", NOT upstream's "vbm". The path is fixed, not launcher-scoped, so the international
-    // BossMod (%AppData%\XIVLauncher\installedPlugins\BossMod) shares it with this one. Since the
-    // 0d922f7a pack split both builds also drop their own BossMod.Autorotation/.Modules/.Ultimate.dll into
-    // <storage>/modules on every load, so they overwrite each other: whichever client loaded last wins, and
-    // the other one then reads DLLs built for the wrong runtime. PackLoader catches the
-    // BadImageFormatException and logs a warning, so the failure is SILENT -- no boss modules, no
-    // autorotation, no error. Separate dirs keep both installs working. autorot plans / obstacle maps /
-    // replay history are per-dir too; the 2026-09-19 switch copied the existing ones over.
-    // The ONLY definition of this path -- ReplayHistory.GetStorageDir() delegates here. GATE-asserted.
-    public static string GetStorageDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vbm-tc");
 }

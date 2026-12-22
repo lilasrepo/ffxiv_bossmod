@@ -41,7 +41,7 @@ class ShudderingSwipeKB(BossModule module) : Components.Knockback(module, AID.Sh
     {
         winds ??= Module.FindComponent<TheFourWinds>();
 
-        var aoes = (winds?.Sources ?? []).Select(a => ShapeDistance.Circle(a.Position, 6)).ToList();
+        var aoes = (winds?.SourceActors ?? []).Select(a => ShapeDistance.Circle(a.Position, 6)).ToList();
         if (aoes.Count == 0)
             return;
 
@@ -49,9 +49,9 @@ class ShudderingSwipeKB(BossModule module) : Components.Knockback(module, AID.Sh
         if (Casters.FirstOrDefault() is Actor c)
             hints.AddForbiddenZone(Sdf.Discrete(p =>
             {
-                var dir = c.DirectionTo(p);
+                var dir = (p - c.Position).Normalized();
                 var projected = p + dir * 10;
-                return windzone(projected) < 0;
+                return VV.LessThan(windzone.Call(projected), VFloat.Zero);
             }), Module.CastFinishAt(c.CastInfo));
     }
 }

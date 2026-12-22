@@ -1,4 +1,4 @@
-﻿namespace BossMod.AI;
+namespace BossMod.AI;
 
 [ConfigDisplay(Name = "AI Configuration", Order = 8)]
 public sealed class AIConfig : ConfigNode
@@ -17,6 +17,9 @@ public sealed class AIConfig : ConfigNode
 
     [PropertyDisplay("Show AI status in the server info bar")]
     public bool ShowDTR = true;
+
+    [PropertyDisplay("Print AI status changes to chat")]
+    public bool ChatConfirmation = false;
 
     [PropertyDisplay("Delay on Movement (seconds)", tooltip: "Keep this value low! Too high and it won't move in time for some mechanics")]
     public float MoveDelay = 0f;

@@ -77,7 +77,7 @@ public enum AID : uint
     WeightOfTheLand = 11108, // Titan->self, 2.5s cast, single-target, visual
     WeightOfTheLandAOE = 11109, // Helper->location, 3.0s cast, range 6 circle puddle
     Geocrush2 = 11110, // Titan->self, 3.0s cast, raidwide with 24 falloff
-    //??? = 11112, // Titan->self, no cast, single-target, visual (drop boulders?)
+    BoulderDrop = 11112, // Titan->self, no cast, single-target, visual (drop boulders?)
     //??? = 11153, // Helper->self, no cast, range 40 circle
     Upheaval = 11111, // Titan->self, 4.0s cast, raidwide with knockback 24
     Bury = 11113, // BombBoulder->self, no cast, range 3+R circle aoe on spawn
@@ -149,10 +149,11 @@ public enum SID : uint
 {
     InfernalFetters = 377, // none->player, extra=1-7
     SearingWind = 1578, // Ifrit->player, extra=0x0
+    NailDamageUp = 1544,
     ViscousAetheroplasm = 1532, // UltimaWeapon->player, extra=0x0
     ThermalLow = 1525, // SpinyPlume/Garuda->player, extra=1-2
     //ThermalHigh = 1526, // GarudaSister/Garuda->player, extra=0x0
-    //ThermalHigh = 380, // none->player, extra=0x0
+    ThermalHigh = 380, // none->player, extra=0x0
     //Sleep = 1510, // SatinPlume->player, extra=0x0
     //AccursedFlame = 1527, // none->player, extra=0x0
     Fetters = 292, // none->player, extra=0x0
@@ -160,7 +161,7 @@ public enum SID : uint
 
     //AetheriallyCharged = 1528, // none->Garuda/Ifrit/Titan, extra=1-3
     Woken = 1529, // none->Garuda/Ifrit/Titan/UltimaWeapon, extra=0x0/0x61
-    //BeyondLimits = 1530, // none->player, extra=0x0
+    BeyondLimits = 1530, // none->player, extra=0x0
     //Woken = 1591, // none->Lahabrea, extra=0x0
     //Doom = 210, // Lahabrea->player, extra=0x0
 }

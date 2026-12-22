@@ -6,9 +6,20 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace BossMod;
 
-[ConfigDisplay(Name = "Server info bar", Order = 6)]
+// includes a bunch of random general config options, the name of the class is vestigial
+[ConfigDisplay(Name = "Interface", Order = -10, Group = "General")]
 public sealed class DtrConfig : ConfigNode
 {
+    [PropertyDisplay("Hide windows when game UI is hidden")]
+    public bool HideWithGameUi = true;
+
+    [PropertyDisplay("Occlude in-world guide elements", tooltip: "If enabled, shapes that BossMod draws in the game world, such as movement hints and deep dungeon trap indicators, will appear 'behind' other objects the same way that native AOE indicators do.", since: "7.5.7.15")]
+    public bool Occlude = false;
+
+    [PropertyDisplay("Occluded item transparency", depends: nameof(Occlude))]
+    [PropertySlider(0, 1)]
+    public float OcclusionAlpha = 0.1f;
+
     public enum DtrStatus
     {
         [PropertyDisplay("Disabled")]
@@ -19,8 +30,9 @@ public sealed class DtrConfig : ConfigNode
         Icon
     }
 
-    [PropertyDisplay("Show autorotation status")]
-    [PropertyRadio]
+    [PageStart("Server info bar")]
+    [PropertyDisplay("Autorotation status indicator")]
+    [PropertyRadio(inline: true)]
     public DtrStatus ShowAutorot = Service.Config.Get<AutorotationConfig>().ShowDTR;
 
     [PropertyDisplay("Show legacy AI status")]
@@ -31,9 +43,9 @@ public sealed class DtrConfig : ConfigNode
 
     public List<string> ShowPresets = ["VBM Default", "VBM AI"];
 
-    public override void DrawCustom(UITree tree, WorldState ws, RotationDatabase? db)
+    public override void DrawCustom(string? page, UITree tree, WorldState ws, RotationDatabase? db)
     {
-        if (db == null)
+        if (db == null || page != "Server info bar")
             return;
 
         var modified = false;

@@ -1,6 +1,7 @@
-using BossMod.Autorotation;
+﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
-using Dalamud.Bindings.ImGui;
 using Lumina.Excel.Sheets;
 using System.Diagnostics;
 using System.IO;
@@ -20,15 +21,23 @@ public class ReplayManagementWindow : UIWindow
     private bool _recordingDuty; // recording was started automatically because we've entered duty
     private int _recordingActiveModules; // recording was started automatically, because we've activated N modules
     private string _lastErrorMessage = "";
+    private DateTime _recordingStart;
+    private string _recordingName = "";
+
+    private bool _showCull;
+    private List<ReplayFileMeta>? _cullFiles;
+    private float _cullMaxDurationSec = 60;
+    private string _cullDutyKey = ""; // empty = any
+    private string _cullStatus = "";
 
     private const string _windowID = "###Replay recorder";
 
-    public ReplayManagementWindow(WorldState ws, BossModuleManager bmm, RotationDatabase rotationDB, DirectoryInfo logDir) : base(_windowID, false, new(300, 200))
+    public ReplayManagementWindow(WorldState ws, BossModuleManager bmm, DirectoryInfo logDir, ReplayManager manager) : base(_windowID, false, new(400, 500))
     {
         _ws = ws;
         _logDir = logDir;
         _config = Service.Config.Get<ReplayManagementConfig>();
-        _manager = new(rotationDB, logDir.FullName);
+        _manager = manager;
         _subscriptions = new
         (
             _config.Modified.ExecuteAndSubscribe(() => IsOpen = _config.ShowUI),
@@ -47,7 +56,6 @@ public class ReplayManagementWindow : UIWindow
     {
         _recorder?.Dispose();
         _subscriptions.Dispose();
-        _manager.Dispose();
         base.Dispose(disposing);
     }
 
@@ -67,7 +75,9 @@ public class ReplayManagementWindow : UIWindow
 
     public override void Draw()
     {
-        if (ImGui.Button(!IsRecording() ? "Start recording" : "Stop recording"))
+        DrawRecordingStatus();
+
+        if (UIMisc.ToggleButton(!IsRecording() ? "Start recording###rec" : "Stop recording###rec", IsRecording(), 0xff000080))
         {
             if (!IsRecording())
             {
@@ -80,9 +90,17 @@ public class ReplayManagementWindow : UIWindow
             }
         }
 
+        UIMisc.SameLineOrWrap(UIMisc.ButtonWidth("Open Replay Folder"));
+        if (ImGui.Button("Open Replay Folder") && _logDir != null)
+            _lastErrorMessage = OpenDirectory(_logDir);
+
+        if (_lastErrorMessage.Length > 0)
+            UIMisc.Banner(FontAwesomeIcon.ExclamationTriangle, _lastErrorMessage, UIMisc.ColorDanger);
+
         if (_recorder != null)
         {
-            ImGui.InputText("###msg", ref _message, 1024);
+            ImGui.SetNextItemWidth(MathF.Max(ImGui.GetContentRegionAvail().X - UIMisc.ButtonWidth("Add log marker") - ImGui.GetStyle().ItemSpacing.X, 100));
+            ImGui.InputTextWithHint("###msg", "Log marker text, e.g. 'wipe here'", ref _message, 1024);
             ImGui.SameLine();
             if (ImGui.Button("Add log marker") && _message.Length > 0)
             {
@@ -91,19 +109,121 @@ public class ReplayManagementWindow : UIWindow
             }
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button("Open Replay Folder") && _logDir != null)
-            _lastErrorMessage = OpenDirectory(_logDir);
-
-        if (_lastErrorMessage.Length > 0)
-        {
-            ImGui.SameLine();
-            using var color = ImRaii.PushColor(ImGuiCol.Text, 0xff0000ff);
-            ImGui.TextUnformatted(_lastErrorMessage);
-        }
+        ImGui.SetNextItemOpen(_showCull);
+        _showCull = ImGui.CollapsingHeader("Cull old replays");
+        if (_showCull)
+            DrawCull();
 
         ImGui.Separator();
         _manager.Draw();
+    }
+
+    private void DrawRecordingStatus()
+    {
+        if (_recorder == null)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+                UIMisc.IconText(FontAwesomeIcon.Circle);
+            ImGui.SameLine();
+            ImGui.TextDisabled(_config.AutoRecord ? "Not recording (auto-record is on)" : "Not recording");
+            return;
+        }
+
+        using (ImRaii.PushColor(ImGuiCol.Text, UIMisc.ColorDanger))
+            UIMisc.IconText(FontAwesomeIcon.Circle);
+        ImGui.SameLine();
+        var elapsed = DateTime.Now - _recordingStart;
+        var reason = _recordingManual ? "manual" : _recordingDuty ? "duty" : _recordingActiveModules > 0 ? "boss module" : "auto";
+        ImGui.TextUnformatted($"Recording {(int)elapsed.TotalMinutes}:{elapsed.Seconds:D2} ({reason})");
+        if (_recordingName.Length > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(_recordingName);
+        }
+    }
+
+    private void DrawCull()
+    {
+        _cullFiles ??= ReplayFileMeta.Scan(_logDir, _config.ZoneSubfolders);
+        var matching = MatchingCullFiles(_cullFiles);
+        var totalBytes = _cullFiles.Sum(f => f.File.Exists ? f.File.Length : 0);
+        var hasFilter = _cullMaxDurationSec > 0 || _cullDutyKey.Length > 0;
+
+        if (ImGui.Button("Refresh"))
+        {
+            _cullFiles = ReplayFileMeta.Scan(_logDir, _config.ZoneSubfolders);
+            _cullStatus = "";
+        }
+        ImGui.SameLine();
+        using (ImRaii.Disabled(matching.Count == 0 || !hasFilter))
+        {
+            if (UIMisc.DangerousButton("Delete matching"))
+                DeleteMatching(matching);
+        }
+        if (!hasFilter && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Set a duration threshold and/or select a duty");
+
+        ImGui.Text($"Replays: {_cullFiles.Count} files, {totalBytes / (1024.0 * 1024.0):f1} MiB | Matched: {matching.Count}");
+
+        ImGui.TextUnformatted("Shorter than (seconds)");
+        ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+        ImGui.InputFloat("###cullDuration", ref _cullMaxDurationSec);
+        if (_cullMaxDurationSec < 0)
+            _cullMaxDurationSec = 0;
+
+        var dutyKeys = _cullFiles.GroupBy(f => f.DutyKey).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, Count: g.Count())).ToList();
+        if (_cullDutyKey.Length > 0 && dutyKeys.All(d => d.Key != _cullDutyKey))
+            _cullDutyKey = "";
+
+        var dutyPreview = _cullDutyKey.Length == 0 ? "(any duty)" : $"{_cullDutyKey} ({dutyKeys.First(d => d.Key == _cullDutyKey).Count})";
+        ImGui.TextUnformatted("Duty");
+        ImGui.SetNextItemWidth(250 * ImGuiHelpers.GlobalScale);
+        using (var combo = ImRaii.Combo("###cullDuty", dutyPreview))
+        {
+            if (combo)
+            {
+                if (ImGui.Selectable("(any duty)", _cullDutyKey.Length == 0))
+                    _cullDutyKey = "";
+                foreach (var d in dutyKeys)
+                {
+                    if (ImGui.Selectable($"{d.Key} ({d.Count})", _cullDutyKey == d.Key))
+                        _cullDutyKey = d.Key;
+                }
+            }
+        }
+
+        if (_cullStatus.Length > 0)
+            ImGui.Text(_cullStatus);
+    }
+
+    private List<ReplayFileMeta> MatchingCullFiles(List<ReplayFileMeta> files)
+    {
+        return [.. files.Where(f =>
+            (_cullMaxDurationSec <= 0 || f.Duration.TotalSeconds < _cullMaxDurationSec) &&
+            (_cullDutyKey.Length == 0 || f.DutyKey == _cullDutyKey))];
+    }
+
+    private void DeleteMatching(List<ReplayFileMeta> matching)
+    {
+        var deleted = new List<string>();
+        var failed = 0;
+        foreach (var m in matching)
+        {
+            try
+            {
+                m.File.Delete();
+                deleted.Add(m.File.FullName);
+            }
+            catch (Exception ex)
+            {
+                ++failed;
+                Service.Log($"Failed to delete replay {m.File.FullName}: {ex}");
+            }
+        }
+
+        _manager.UnloadPaths(deleted);
+        _cullFiles = ReplayFileMeta.Scan(_logDir, _config.ZoneSubfolders);
+        _cullStatus = failed == 0 ? $"Deleted {deleted.Count} file(s)." : $"Deleted {deleted.Count} file(s), {failed} failed.";
     }
 
     public bool IsRecording() => _recorder != null;
@@ -167,12 +287,15 @@ public class ReplayManagementWindow : UIWindow
         if (IsRecording())
             return; // already recording
 
+        var (z, p) = GetPrefix();
+        var parentDir = _config.ZoneSubfolders ? new(Path.Join(_logDir.FullName, z)) : _logDir;
+
         // if there are too many replays, delete oldest
         if (_config.MaxReplays > 0)
         {
             try
             {
-                var replays = _logDir.GetFiles();
+                var replays = parentDir.GetFiles();
                 replays.SortBy(f => f.LastWriteTime);
                 foreach (var f in replays.Take(replays.Length - _config.MaxReplays))
                     f.Delete();
@@ -185,7 +308,9 @@ public class ReplayManagementWindow : UIWindow
 
         try
         {
-            _recorder = new(_ws, _config.WorldLogFormat, true, _logDir, prefix + GetPrefix(), false);
+            _recorder = new(_ws, _config.WorldLogFormat, true, parentDir, prefix + p, _config.Anonymize);
+            _recordingStart = DateTime.Now;
+            _recordingName = prefix + p;
         }
         catch (Exception ex)
         {
@@ -200,12 +325,19 @@ public class ReplayManagementWindow : UIWindow
         _recordingManual = false;
         _recordingDuty = false;
         _recordingActiveModules = 0;
-        _recorder?.Dispose();
+        if (_recorder != null)
+        {
+            var path = _recorder.OutputPath;
+            var anon = _recorder.Anonymous;
+            _recorder.Dispose(); // flushes log to disk
+            if (_config.Upload)
+                Service.Mediator.Publish(new UploadReplay(path, anon));
+        }
         _recorder = null;
         UpdateTitle();
     }
 
-    private unsafe string GetPrefix()
+    private unsafe (string Zone, string FullPrefix) GetPrefix()
     {
         string? prefix = null;
         if (_ws.CurrentCFCID != 0)
@@ -215,9 +347,15 @@ public class ReplayManagementWindow : UIWindow
         prefix ??= "World";
         prefix = Utils.StringToIdentifier(prefix);
 
+        var zone = prefix;
+
         var player = _ws.Party.Player();
         if (player != null)
-            prefix += $"_{player.Class}{player.Level}_{player.Name.Replace(" ", null, StringComparison.Ordinal)}";
+        {
+            prefix += $"_{player.Class}{player.Level}";
+            if (!_config.Anonymize)
+                prefix += $"_{player.Name.Replace(" ", null, StringComparison.Ordinal)}";
+        }
 
         var cf = FFXIVClientStructs.FFXIV.Client.Game.UI.ContentsFinder.Instance();
         if (cf->IsUnrestrictedParty)
@@ -229,7 +367,7 @@ public class ReplayManagementWindow : UIWindow
         if (cf->IsSilenceEcho)
             prefix += "_NE";
 
-        return prefix;
+        return (zone, prefix);
     }
 
     private string OpenDirectory(DirectoryInfo dir)

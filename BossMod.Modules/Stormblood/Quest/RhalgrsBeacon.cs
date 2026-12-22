@@ -74,11 +74,11 @@ class Gunblade(BossModule module) : Components.Knockback(module, AID.Gunblade, s
 
         var combined = ShapeDistance.Union(voidzones);
 
-        float projectedDist(WPos pos)
+        VFloat projectedDist(WVec pos)
         {
             var direction = (pos - caster.Position).Normalized();
             var projected = pos + 10 * direction;
-            return combined(projected);
+            return combined.Call(projected);
         }
 
         hints.AddForbiddenZone(projectedDist, Module.CastFinishAt(caster.CastInfo));

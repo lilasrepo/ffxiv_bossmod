@@ -2,11 +2,14 @@ using BossMod.Data;
 
 namespace BossMod.ClassShared;
 
-[ConfigDisplay(Name = "Cross-class actions", Parent = typeof(ActionTweaksConfig), Order = -5)]
+[ConfigDisplay(Name = "Miscellaneous settings", Parent = typeof(ActionTweaksConfig), Order = -5)]
 public sealed class SharedActionsConfig : ConfigNode
 {
     [PropertyDisplay("Align dash actions with camera direction (Lost Swift, Occult Featherfoot, etc)")]
     public bool AlignDashToCamera = false;
+
+    [PropertyDisplay("Automatically complete QTEs", since: "7.5.8.9")]
+    public bool AutoQTE = true;
 }
 
 public enum AID : uint
@@ -71,6 +74,13 @@ public enum AID : uint
     DeflectVeryEasy = 18863,
     MegaPotion = 10229,
     Vril = 9345, // Lakshmi
+    HeavenlySword = 14414, // Orbonne B2
+    HeavenlyShield = 14415, // Orbonne B2
+    AntiGravityGimbal = 9483, // O2N Catastrophe
+    BlackPaint = 20304, // O6N Chadarnook
+    Snort = 10270, // O6N Chadarnook
+    OmegaJammer = 12911,  // O11N Omega
+    ImpPunch = 3139, // The Dragon's Neck
 
     // Variant actions
     VariantCure1 = 29729, // available in sil'dih
@@ -192,8 +202,8 @@ public sealed class Definitions : Defs
         d.RegisterSpell(AID.Sprint);
 
         // Tank
-        d.RegisterSpell(AID.ShieldWall, instantAnimLock: 1.93f);
-        d.RegisterSpell(AID.Stronghold, instantAnimLock: 3.86f);
+        d.RegisterSpell(AID.ShieldWall, instantAnimLock: 1.93f, positionLock: 1.83f);
+        d.RegisterSpell(AID.Stronghold, instantAnimLock: 3.86f, positionLock: 3.77f);
         d.RegisterSpell(AID.Rampart);
         d.RegisterSpell(AID.LowBlow);
         d.RegisterSpell(AID.Provoke);
@@ -202,31 +212,31 @@ public sealed class Definitions : Defs
         d.RegisterSpell(AID.Shirk);
 
         // Healer
-        d.RegisterSpell(AID.HealingWind, castAnimLock: 2.10f);
-        d.RegisterSpell(AID.BreathOfTheEarth, castAnimLock: 5.13f);
+        d.RegisterSpell(AID.HealingWind, castAnimLock: 2.10f, positionLock: 2);
+        d.RegisterSpell(AID.BreathOfTheEarth, castAnimLock: 5.13f, positionLock: 5.03f);
         d.RegisterSpell(AID.Repose); // animLock=???
         d.RegisterSpell(AID.Esuna);
         d.RegisterSpell(AID.Rescue);
 
         // Melee
-        d.RegisterSpell(AID.Braver, castAnimLock: 3.86f);
-        d.RegisterSpell(AID.Bladedance, castAnimLock: 3.86f);
+        d.RegisterSpell(AID.Braver, castAnimLock: 3.86f, positionLock: 2.2f);
+        d.RegisterSpell(AID.Bladedance, castAnimLock: 3.86f, positionLock: 3.77f);
         d.RegisterSpell(AID.LegSweep);
         d.RegisterSpell(AID.Bloodbath);
         d.RegisterSpell(AID.Feint);
         d.RegisterSpell(AID.TrueNorth);
 
         // PhysRanged
-        d.RegisterSpell(AID.BigShot, true, castAnimLock: 3.10f);
-        d.RegisterSpell(AID.Desperado, true, castAnimLock: 3.10f);
+        d.RegisterSpell(AID.BigShot, true, castAnimLock: 3.10f, positionLock: 3.77f);
+        d.RegisterSpell(AID.Desperado, true, castAnimLock: 3.10f, positionLock: 3.77f);
         d.RegisterSpell(AID.LegGraze, true);
         d.RegisterSpell(AID.FootGraze, true);
         d.RegisterSpell(AID.Peloton, true);
         d.RegisterSpell(AID.HeadGraze, true);
 
         // Caster
-        d.RegisterSpell(AID.Skyshard, castAnimLock: 3.10f);
-        d.RegisterSpell(AID.Starstorm, castAnimLock: 5.10f);
+        d.RegisterSpell(AID.Skyshard, castAnimLock: 3.10f, positionLock: 3);
+        d.RegisterSpell(AID.Starstorm, castAnimLock: 5.10f, positionLock: 5);
         d.RegisterSpell(AID.Addle);
         d.RegisterSpell(AID.Sleep); // animLock=???
 
@@ -248,6 +258,13 @@ public sealed class Definitions : Defs
         d.RegisterSpell(AID.DeflectVeryEasy);
         d.RegisterSpell(AID.MegaPotion);
         d.RegisterSpell(AID.Vril);
+        d.RegisterSpell(AID.HeavenlySword, instantAnimLock: 1.3f);
+        d.RegisterSpell(AID.HeavenlyShield, instantAnimLock: 0.5f);
+        d.RegisterSpell(AID.AntiGravityGimbal);
+        d.RegisterSpell(AID.BlackPaint);
+        d.RegisterSpell(AID.Snort);
+        d.RegisterSpell(AID.OmegaJammer);
+        d.RegisterSpell(AID.ImpPunch);
 
         // variant actions
         d.RegisterSpell(AID.VariantCure1);
@@ -293,7 +310,10 @@ public sealed class Definitions : Defs
         #region Phantom actions
         foreach (var action in typeof(PhantomID).GetEnumValues())
             if ((uint)action > 0)
-                d.RegisterSpell((PhantomID)action);
+            {
+                var pid = (PhantomID)action;
+                d.RegisterSpell(pid, positionLock: pid == PhantomID.OccultJump ? 1.67f : 0);
+            }
         #endregion
 
         Customize(d);
@@ -344,18 +364,14 @@ public sealed class Definitions : Defs
         // porting-note(api13): d.Spell() is a GetValueOrDefault, so `!` is a lie whenever the
         // action row is absent -- and this runs in ActionDefinitions' STATIC constructor, so the
         // NRE surfaces as "The type initializer for 'BossMod.ActionDefinitions' threw" and the
-        // whole plugin fails to load. StepForth and OccultJump arrived with the 2026-08-30
-        // refresh and are post-7.2 Occult Crescent actions that TC's 7.20 client does not have;
-        // PhantomKick and OccultFeatherfoot above DO resolve, which is why only these two are
-        // guarded. Keep the guards until TC's game version passes the patch that adds them.
+        // whole plugin fails to load. StepForth arrived with the 2026-08-30
+        // refresh and is a post-7.2 Occult Crescent action that TC's 7.20 client does not have;
+        // PhantomKick and OccultFeatherfoot above DO resolve, which is why only this one is
+        // guarded. Keep the guard until TC's game version passes the patch that adds them.
         if (d.Spell(PhantomID.StepForth) is { } stepForth)
         {
             stepForth.AllowExecute = ActionPredicate.AllowDashToPosition;
             stepForth.TransformAngle = (ws, _, _) => _config.AlignDashToCamera ? ws.Client.CameraAzimuth + 180.Degrees() : null;
         }
-
-        // Occult Jump has a ridiculous position lock of almost 2.5s
-        if (d.Spell(PhantomID.OccultJump) is { } occultJump)
-            occultJump.AllowExecute = (_, player, _, hints) => !hints.ForbiddenZones.Any(z => z.shape.Check(player.Position));
     }
 }

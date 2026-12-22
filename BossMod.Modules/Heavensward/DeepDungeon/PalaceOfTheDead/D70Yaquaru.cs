@@ -53,41 +53,14 @@ class DousePuddle(BossModule module) : BossComponent(module)
             var effTankDist = Module.PrimaryActor.HitboxRadius + tankDist + 1;
 
             var puddles = Puddles.Select(p => ShapeDistance.Circle(p.Position, effPuddleSize + effTankDist)).ToList();
-            var closest = ShapeDistance.Union(puddles);
-            hints.GoalZones.Add(p => closest(p) > 0 ? 1000 : 0);
+            var closest = ShapeDistance.Union(puddles).Discretize().Inverted();
+            hints.GoalZones.AddSimple(closest, 1000);
         }
     }
 }
 
 class Electrogenesis(BossModule module) : Components.StandardAOEs(module, AID.Electrogenesis, 8);
-class FangsEnd(BossModule module) : BossComponent(module)
-{
-    private BitMask _heavy;
-
-    public override void Update()
-    {
-        for (var i = 0; i < 4; i++)
-        {
-            var player = Raid[i];
-            if (player == null)
-                continue;
-
-            if (player.FindStatus(SID.Heavy) is ActorStatus st && (st.ExpireAt - WorldState.CurrentTime).TotalSeconds > 8)
-                _heavy.Set(i);
-        }
-    }
-
-    public override void OnStatusLose(Actor actor, in ActorStatus status)
-    {
-        if (status.ID == (uint)SID.Heavy)
-            _heavy.Clear(Raid.FindSlot(actor.InstanceID));
-    }
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        hints.ShouldCleanse |= _heavy;
-    }
-}
+class FangsEnd(BossModule module) : Components.CleanseHint(module, (uint)SID.Heavy);
 
 class D70TaquaruStates : StateMachineBuilder
 {

@@ -2,26 +2,105 @@
 
 class P2HugNael(BossModule module) : BossComponent(module)
 {
+    public enum Pos
+    {
+        DalamudDivePreTargetable,
+        QuoteChainLightning1,
+        Set1,
+        Sets23,
+        None
+    }
+
+    public Pos Mode = Pos.DalamudDivePreTargetable;
+
+    WPos? DesiredPositionOverride;
+    Angle LastWings = 120.Degrees();
+
+    public override void AddGlobalHints(GlobalHints hints)
+    {
+        if (Service.IsDev)
+            hints.Add($"P2HugNael mode: {Mode}");
+    }
+
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        if (hints.FindEnemy(Module.Enemies(OID.NaelDeusDarnus).FirstOrDefault()) is { } nael && nael.Actor.IsTargetable)
-        {
-            hints.GoalZones.Add(AIHints.GoalSingleTarget(nael.Actor.Position, 10, 0.5f));
-            // we prefer to keep nael center to give casters/ranged the most options when trying to spread during mechanics
-            nael.DesiredPosition = Arena.Center;
+        if (Module.Enemies(OID.NaelDeusDarnus).FirstOrDefault() is not { } nael)
+            return;
 
-            if (nael.Actor.HPMP.CurHP == 1)
-                nael.ShouldBeTargeted = true;
+        if (hints.FindEnemy(nael) is { } ne)
+        {
+            // we prefer to keep nael center to give casters/ranged the most options when trying to spread during mechanics
+            ne.DesiredPosition = DesiredPositionOverride ?? Arena.Center;
+
+            // at end of p2, party should target pointless nael to build gauge
+            if (nael.HPMP.CurHP == 1)
+                ne.ShouldBeTargeted = true;
         }
+
+        switch (Mode)
+        {
+            // 0, -15 is her spawn point
+            case Pos.DalamudDivePreTargetable:
+                if (!nael.IsTargetable && !nael.Position.AlmostEqual(new(0, -15), 1))
+                    hints.GoalZones.Add(AIHints.GoalSingleTarget(nael.Position, nael.HitboxRadius));
+                break;
+
+            case Pos.QuoteChainLightning1:
+                hints.GoalZones.Add(AIHints.GoalSingleTarget(Arena.Center + new WDir(0, 5), 1, 0.1f));
+                break;
+
+            // nothing special here since there are no concurrent mechanics happening
+            case Pos.Set1:
+                hints.GoalZones.Add(AIHints.GoalSingleTarget(nael.Position, nael.HitboxRadius + 0.5f, 0.1f));
+                break;
+
+            // bait around nael CW
+            case Pos.Sets23:
+                var closeSpot = new WDir(0, 3).Rotate(LastWings - 120.Degrees());
+
+                hints.GoalZones.Add(AIHints.GoalSingleTarget(nael.Position + closeSpot, 1, 0.2f));
+                break;
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        if ((AID)spell.Action.ID == AID.WingsOfSalvation && Module.Enemies(OID.NaelDeusDarnus).FirstOrDefault() is { } nael)
+        {
+            var offset = spell.LocXZ - nael.Position;
+            var len = offset.Length();
+            LastWings = offset.ToAngle();
+            if (len > 7.5f)
+                LastWings += 120.Degrees();
+            else if (len < 1.5f)
+                DesiredPositionOverride = nael.Position - offset.Normalized();
+        }
+    }
+
+    public override void OnStatusGain(Actor actor, in ActorStatus status)
+    {
+        base.OnStatusGain(actor, status);
+
+        if ((SID)status.ID == SID.Thunderstruck && Module.Enemies(OID.NaelDeusDarnus).FirstOrDefault() is { } nael)
+            DesiredPositionOverride = nael.Position;
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+
+        if ((AID)spell.Action.ID == AID.ChainLightningAOE)
+            DesiredPositionOverride = null;
     }
 }
 
-class P2BahamutsFavorFireball(BossModule module) : Components.UniformStackSpread(module, 4, 0, 1)
+class P2BahamutsFavorFireball(BossModule module) : Components.StrictUniformStackSpread(module, 4, 0, 1)
 {
     public Actor? Target;
     private BitMask _fire;
     private BitMask _ice;
     private DateTime _activation;
+    private Angle LastWings;
 
     public bool FireOut;
 
@@ -76,6 +155,14 @@ class P2BahamutsFavorFireball(BossModule module) : Components.UniformStackSpread
         }
     }
 
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        base.OnCastStarted(caster, spell);
+
+        if ((AID)spell.Action.ID == AID.WingsOfSalvation && ((UCOB)Module).Nael() is { } nael)
+            LastWings = Angle.FromDirection(spell.LocXZ - nael.Position);
+    }
+
     public override void OnEventCast(Actor caster, ActorCastEvent spell)
     {
         if ((AID)spell.Action.ID == AID.FireballP2)
@@ -86,27 +173,28 @@ class P2BahamutsFavorFireball(BossModule module) : Components.UniformStackSpread
         }
     }
 
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    public override (WPos, float)? GetStackDestination(int order, Actor target)
     {
-        if (IsStackTarget(actor) && ((UCOB)Module).Nael() is { } nael)
-        {
-            hints.GoalZonesEnabled = false;
+        var nael = ((UCOB)Module).Nael()!;
 
-            if (!FireOut)
-                hints.AddForbiddenZone(ShapeDistance.InvertedCircle(nael.Position, 5), Stacks[0].Activation);
-        }
-        else
-            base.AddAIHints(slot, actor, assignment, hints);
+        var dist = nael.TargetID == target.InstanceID ? nael.HitboxRadius + 0.5f : 3.5f;
+
+        var angle = FireOut ? LastWings + 90.Degrees() : LastWings - 120.Degrees();
+
+        return (nael.Position + angle.ToDirection() * dist, 0);
     }
 }
 
 // note: if player dies immediately after chain lightning cast, he won't get a status or have aoe cast; if he dies after status application, aoe will be triggered immediately
-class P2BahamutsFavorChainLightning : Components.UniformStackSpread
+class P2BahamutsFavorChainLightning : Components.StrictUniformStackSpread
 {
     private BitMask _pendingTargets;
     private DateTime _expectedStatuses;
 
-    public bool FirstSet;
+    private int _numSalvations;
+
+    public int SetNumber;
+    Angle RelativeSouth;
 
     public P2BahamutsFavorChainLightning(BossModule module) : base(module, 0, 5, alwaysShowSpreads: true)
     {
@@ -120,7 +208,19 @@ class P2BahamutsFavorChainLightning : Components.UniformStackSpread
         if ((SID)status.ID == SID.Thunderstruck)
         {
             AddSpread(actor, status.ExpireAt);
+            Spreads.SortBy(s => s.Target.InstanceID);
             _pendingTargets.Reset();
+        }
+    }
+
+    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
+    {
+        base.OnCastStarted(caster, spell);
+
+        if ((AID)spell.Action.ID == AID.WingsOfSalvation && ((UCOB)Module).Nael() is { } nael)
+        {
+            _numSalvations++;
+            RelativeSouth = (spell.LocXZ - nael.Position).ToAngle();
         }
     }
 
@@ -139,37 +239,32 @@ class P2BahamutsFavorChainLightning : Components.UniformStackSpread
         }
     }
 
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    public override (WPos, float)? GetSpreadDestination(int order, Actor target)
     {
-        if (!EnableHints)
-            return;
+        var nael = ((UCOB)Module).Nael()!;
+        var sign = order == 0 ? -1 : 1;
 
-        if (IsSpreadTarget(actor))
+        if (SetNumber == 1)
+            return (nael.Position + (135 * sign).Degrees().ToDirection() * 5, 1);
+
+        // stay in position to bait final salvation puddle
+        if (SetNumber == 3 && _numSalvations < 3)
+            return default;
+
+        // during later sets, a wings puddle is active during this mechanic, so we have to ensure tank is dodging it
+        if (nael.TargetID == target.InstanceID)
         {
-            hints.GoalZonesEnabled = false;
-            // don't you dare use a gap closer
-            hints.AddForbiddenZone(_ => float.MinValue, DateTime.MaxValue);
+            var dir = (RelativeSouth + 180.Degrees()).ToDirection();
+            var posIdeal = nael.Position + dir * (nael.HitboxRadius + 0.5f);
 
-            if (FirstSet)
-            {
-                var ordered = Service.Config.Get<PartyRolesConfig>().AssignmentsPerSlot(Raid);
-                if (ordered.Length == 0)
-                    return;
-                var myOrder = Spreads.OrderBy(s => ordered[Raid.FindSlot(s.Target.InstanceID)]).Index().First(s => s.Item.Target == actor).Index;
-                var myDir = myOrder == 0 ? -45.Degrees() : 45.Degrees();
-                hints.AddForbiddenZone(ShapeDistance.InvertedCircle(((UCOB)Module).Nael()!.Position + myDir.ToDirection() * 5, 1));
-                return;
-            }
+            // worst case scenario, puddle has been baited so closely onto nael that max pull range is still too close, just pull her farther
+            if (Module.FindComponent<P2BahamutsFavorWingsOfSalvation>()?.ActiveAOEs(0, target).Any(a => posIdeal.InCircle(a.Origin, 4.5f)) == true)
+                posIdeal = nael.Position + dir * 5;
 
-            // avoid doom cleanse puddles (unless we are doomed, in which case ignore them)
-            // note no activation time specified here, we want to clear the path to the puddle ASAP for other players since they won't want to walk through lightning aoe
-            if (!(actor.FindStatus(SID.Doom)?.ExpireAt < Spreads[0].Activation.AddSeconds(1)))
-                foreach (var p in Module.Enemies(OID.VoidzoneSalvation).Where(e => e.EventState != 7))
-                    hints.AddForbiddenZone(ShapeDistance.Circle(p.Position, 1 + SpreadRadius + ExtraAISpreadThreshold));
+            return (posIdeal, 0);
         }
 
-        foreach (var sp in ActiveSpreadTargets.Exclude(actor))
-            hints.AddForbiddenZone(ShapeDistance.Circle(sp.Position, Spreads[0].Radius + ExtraAISpreadThreshold), Spreads[0].Activation);
+        return (nael.Position + ((90 * sign).Degrees() + RelativeSouth).ToDirection() * 5.5f, 0);
     }
 }
 
@@ -231,9 +326,11 @@ class P2BahamutsFavorDeathstorm(BossModule module) : BossComponent(module)
                 if (actor.FindStatus(SID.Thunderstruck)?.ExpireAt.AddSeconds(0.5f) < d.Expiration)
                     return;
 
-                // despite our best efforts, it's possible that a wings puddle can spawn on top of the cleanse puddle
-                var isCovered = Module.FindComponent<P2BahamutsFavorWingsOfSalvation>()?.ActiveAOEs(slot, actor).Any(a => pos.Value.InCircle(a.Origin, 4)) == true;
-                hints.AddForbiddenZone(ShapeDistance.InvertedCircle(pos.Value, 1), isCovered ? default : d.Expiration.AddSeconds(-0.5f));
+                var deadline = d.Expiration.AddSeconds(-0.5f);
+                if (Module.FindComponent<P2BahamutsFavorWingsOfSalvation>()?.Check(slot, actor, pos.Value) == true)
+                    deadline = default;
+
+                hints.AddForbiddenZone(ShapeDistance.InvertedCircle(pos.Value, 1), deadline);
             }
             else
                 hints.AddForbiddenZone(ShapeDistance.Circle(pos.Value, 1));

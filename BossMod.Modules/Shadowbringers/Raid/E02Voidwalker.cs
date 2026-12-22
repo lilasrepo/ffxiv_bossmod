@@ -257,8 +257,8 @@ class BleedTower(BossModule module) : Components.GenericTowers(module)
         // first see if we have one or more towers we need to soak - if so, add hints to take one of them
         // if there are no towers to soak, add hints to avoid forbidden ones
         // note that if we're currently inside a tower that has min number of soakers, we can't leave it
-        List<Func<WPos, float>> zones = [];
-        List<Func<WPos, float>> forbiddenZones = [];
+        List<DistFn> zones = [];
+        List<DistFn> forbiddenZones = [];
         bool haveTowersToSoak = false;
         foreach (var t in Towers.Where(t => t.Activation <= deadline))
         {
@@ -289,7 +289,7 @@ class BleedTower(BossModule module) : Components.GenericTowers(module)
         if (zones.Count > 0)
         {
             var zoneUnion = ShapeDistance.Union(zones);
-            hints.AddForbiddenZone(haveTowersToSoak ? p => -zoneUnion(p) : zoneUnion, firstActivation);
+            hints.AddForbiddenZone(zoneUnion.Inverted(haveTowersToSoak), firstActivation);
         }
         if (forbiddenZones.Count > 0)
         {

@@ -5,16 +5,11 @@ public abstract class GenericAOEs(BossModule module, Enum? aid = default, string
 {
     public record struct AOEInstance(AOEShape Shape, WPos Origin, Angle Rotation = default, DateTime Activation = default, uint Color = 0, bool Risky = true, bool Inverted = false)
     {
-        public readonly bool Check(WPos pos)
-        {
-            var res = Shape.Check(pos, Origin, Rotation);
-            return Inverted ? !res : res;
-        }
-        public readonly float Distance(WPos pos)
-        {
-            var res = Shape.GetSdf(Origin, Rotation).Distance(pos);
-            return Inverted ? -res : res;
-        }
+        public readonly VFloat Distance(WVec pos) => Shape.Distance(Origin, Rotation).Inverted(Inverted).Call(pos);
+        public readonly DistFn DistV => new(Distance);
+
+        public readonly bool Check(WPos p) => Distance(p) < 0;
+        public readonly float Distance(WPos p) => Distance(new WVec(p))[0];
     }
 
     public string WarningText = warningText;
@@ -34,7 +29,7 @@ public abstract class GenericAOEs(BossModule module, Enum? aid = default, string
     {
         foreach (var c in ActiveAOEs(slot, actor))
             if (c.Risky)
-                hints.AddForbiddenZone(c.Distance, c.Activation);
+                hints.AddForbiddenZone(c.DistV, c.Activation);
     }
 
     public override void DrawArenaBackground(int pcSlot, Actor pc)
@@ -154,5 +149,35 @@ public class ProximityAOEs(BossModule module, Enum aid, float radius) : Standard
 
         foreach (var caster in Casters)
             hints.AddPredictedDamage(Raid.WithSlot().Mask(), Module.CastFinishAt(caster.CastInfo));
+    }
+}
+
+public class SimpleGenericAOE(BossModule module, Enum aid, AOEShape shape, string warningText = "GTFO from aoe!", string invertedText = "Go to safe zone!") : GenericAOEs(module, aid, warningText, invertedText)
+{
+    public readonly AOEShape Shape = shape;
+
+    protected AOEInstance? Predicted;
+
+    public override IEnumerable<AOEInstance> ActiveAOEs(int slot, Actor actor) => Utils.ZeroOrOne(Predicted);
+
+    protected void Predict(WPos source, Angle rotation, DateTime activation)
+    {
+        Predicted = new(Shape, source, rotation, activation);
+    }
+
+    // action may be casted or instant, so we handle both
+    public override void OnCastFinished(Actor caster, ActorCastInfo spell)
+    {
+        if (spell.Action == WatchedAction)
+            Predicted = null;
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        if (spell.Action == WatchedAction)
+        {
+            NumCasts++;
+            Predicted = null;
+        }
     }
 }

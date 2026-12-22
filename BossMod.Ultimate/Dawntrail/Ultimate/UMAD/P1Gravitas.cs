@@ -90,7 +90,8 @@ class P1GravitasVitrophyre : Components.UniformStackSpread
         {
             var gravity = Module.Enemies(OID.Gravitas).Select(g => ShapeDistance.Circle(g.Position, 5 + SpreadRadius + ExtraAISpreadThreshold)).ToList();
             // away from gravity
-            hints.AddForbiddenZone(ShapeDistance.Union(gravity), Spreads[0].Activation);
+            if (gravity.Count > 0)
+                hints.AddForbiddenZone(ShapeDistance.Union(gravity), Spreads[0].Activation);
 
             var spreadParty = _config.P1GravityPuddleSpread[assignment];
             // spread on predetermined side, otherwise we confuse our teammates
@@ -98,7 +99,7 @@ class P1GravitasVitrophyre : Components.UniformStackSpread
             {
                 var safeSide = spreadParty == 0 ? _facingBoss + 90.Degrees() : _facingBoss - 90.Degrees();
                 var ctr = Arena.Center + safeSide.ToDirection() * 5;
-                hints.GoalZones.Add(p => p.InCone(ctr, safeSide, 90.Degrees()) ? 1 : 0);
+                hints.GoalZones.AddSimple(p => p.InCone(ctr, safeSide, 90.Degrees()), 1);
             }
         }
         else if (Spreads.Count > 0 && Stacks.Count == 0)
@@ -109,7 +110,7 @@ class P1GravitasVitrophyre : Components.UniformStackSpread
 
 class P1GravitasPuddle(BossModule module) : Components.VoidzoneAtCastTarget(module, 5, AID.Gravitas, OID.Gravitas, 0.7f)
 {
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if ((OID)actor.OID == OID.Gravitas && state == 0x00100020)
             RemoveSource(actor);
@@ -150,15 +151,12 @@ class P1GravitasPuddleSoak(BossModule module) : Components.CastCounter(module, A
         }
     }
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if ((OID)actor.OID == OID.Gravitas && state == 0x00100020)
             Puddles.Add(actor);
-    }
 
-    public override void OnActorEState(Actor actor, ushort state)
-    {
-        if ((OID)actor.OID == OID.Gravitas && state == 4)
+        if ((OID)actor.OID == OID.Gravitas && actor.TimelineState == 4)
         {
             Puddles.Remove(actor);
             if (Puddles.Count == 0)
@@ -180,13 +178,7 @@ class P1GravitationalWaveIntemperateWill(BossModule module) : Components.Generic
 
     public override IEnumerable<AOEInstance> ActiveAOEs(int slot, Actor actor) => Utils.ZeroOrOne(_predicted).Select(w => w with { Risky = Risky });
 
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        foreach (var aoe in ActiveAOEs(slot, actor))
-            hints.AddForbiddenZone(aoe.Distance, aoe.Activation);
-    }
-
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (actor.OID == 0x1EBFBD && state == 0x00400080)
             _predicted = new(new AOEShapeCone(100, 90.Degrees()), Arena.Center, 90.Degrees(), WorldState.FutureTime(5.2f));

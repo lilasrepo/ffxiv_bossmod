@@ -238,7 +238,7 @@ class SunkenTreasure(BossModule module) : Components.GenericAOEs(module)
             _brokenOrbs.RemoveAll(x => x.orb == actor);
         }
     }
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if ((OID)actor.OID is OID.TreasureOrb)
         {
@@ -293,7 +293,7 @@ class NearFarTide(BossModule module) : Components.GenericAOEs(module)
         }
     }
 }
-class SirenSphere(BossModule module) : Components.Voidzone(module, 2.5f, OID.SirenSphere, null, 15)
+class SirenSphere(BossModule module) : Components.Voidzone(module, 2.5f, OID.SirenSphere, null, moveHintLength: 15)
 {
     public override void OnActorCreated(Actor actor)
     {
@@ -334,7 +334,7 @@ class AquaSpearVoidzone(BossModule module) : Components.GenericAOEs(module)
 class AlluringOrder(BossModule module) : Components.StatusDrivenForcedMarch(module, 3, (uint)SID.ForwardMarch, (uint)SID.AboutFace, (uint)SID.LeftFace, (uint)SID.RightFace)
 {
     public List<(Angle dir, float duration, DateTime activation)> PendingMoves = [];
-    private static readonly Func<WPos, float> arenaBounds = ShapeDistance.InvertedRect(new(355f, 530f), new(395f, 530f), 20f);
+    private static readonly DistFn arenaBounds = ShapeDistance.InvertedRect(new(355f, 530f), new(395f, 530f), 20f);
 
     public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
     {
@@ -347,15 +347,15 @@ class AlluringOrder(BossModule module) : Components.StatusDrivenForcedMarch(modu
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        float marchUnsafe(WPos playerPos)
+        VFloat marchUnsafe(WVec playerPos)
         {
             var pos = playerPos;
-            var dist = arenaBounds(pos);
+            var dist = arenaBounds.Call(pos);
 
             foreach (var s in PendingMoves)
             {
-                pos += 24 * s.dir.ToDirection();
-                dist = MathF.Min(dist, arenaBounds(pos));
+                pos += new WVec(24 * s.dir.ToDirection());
+                dist = VV.Min(dist, arenaBounds.Call(pos));
             }
             return dist;
         }

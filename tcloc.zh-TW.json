@@ -9,6 +9,7 @@
       "Config/ConfigChangelog.cs",
       "Config/PartyRolesConfig.cs",
       "Config/ColorConfig.cs",
+      "Config/OverlayConfig.cs",
       "Framework/DtrConfig.cs",
       "ActionQueue/ClassShared.cs",
       "ActionTweaks/**/*.cs",
@@ -78,6 +79,12 @@
           0
         ],
         "kind": "T"
+      },
+      "ImGui.InputTextEx": {
+        "args": [
+          1
+        ],
+        "kind": "T"
       }
     },
     "attributes": {
@@ -113,19 +120,14 @@
           0,
           1
         ]
+      },
+      "PageStart": {
+        "args": [
+          0
+        ]
       }
     },
     "hooks": [
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "n => new(n.Name)",
-        "replace": "n => new(TcLoc.L(n.Name))"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.Text(newSection.Label);",
-        "replace": "ImGui.Text(TcLoc.T(newSection.Label));"
-      },
       {
         "file": "Config/ConfigUI.cs",
         "find": "UIMisc.HelpMarker(tooltip);",
@@ -138,53 +140,8 @@
       },
       {
         "file": "Config/ConfigUI.cs",
-        "find": "UICombo.Bool(attrs.Label, combo.Values, ref v)",
-        "replace": "UICombo.Bool(TcLoc.L(attrs.Label), Array.ConvertAll(combo.Values, s => TcLoc.T(s)), ref v)"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
         "find": "ImGui.Checkbox(attrs.Label, ref v)",
         "replace": "ImGui.Checkbox(TcLoc.L(attrs.Label), ref v)"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.Text($\"{attrs.Label}:\");",
-        "replace": "ImGui.Text($\"{TcLoc.T(attrs.Label)}:\");"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "UICombo.Radio(v.GetType(), ref ix, true)",
-        "replace": "UICombo.Radio(v.GetType(), ref ix, true, i => TcLoc.T(UICombo.EnumString(values[i])))"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "UICombo.Enum(attrs.Label, ref v)",
-        "replace": "UICombo.Enum(TcLoc.T(attrs.Label), ref v, p => TcLoc.T(UICombo.EnumString(p)))"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.DragFloat(attrs.Label,",
-        "replace": "ImGui.DragFloat(TcLoc.L(attrs.Label),"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.InputFloat(attrs.Label,",
-        "replace": "ImGui.InputFloat(TcLoc.L(attrs.Label),"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.DragInt(attrs.Label,",
-        "replace": "ImGui.DragInt(TcLoc.L(attrs.Label),"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.InputInt(attrs.Label,",
-        "replace": "ImGui.InputInt(TcLoc.L(attrs.Label),"
-      },
-      {
-        "file": "Config/ConfigUI.cs",
-        "find": "ImGui.InputText(attrs.Label,",
-        "replace": "ImGui.InputText(TcLoc.L(attrs.Label),"
       },
       {
         "file": "Config/ConfigUI.cs",
@@ -208,11 +165,6 @@
       },
       {
         "file": "Config/AboutTab.cs",
-        "find": "ImGui.TextUnformatted(title);",
-        "replace": "ImGui.TextUnformatted(TcLoc.T(title));"
-      },
-      {
-        "file": "Config/AboutTab.cs",
         "find": "ImGui.TextUnformatted(point);",
         "replace": "ImGui.TextUnformatted(TcLoc.T(point));"
       },
@@ -223,13 +175,83 @@
       },
       {
         "file": "Config/ConfigChangelog.cs",
-        "find": "UIMisc.HelpMarker(disp!.Tooltip)",
-        "replace": "UIMisc.HelpMarker(TcLoc.T(disp!.Tooltip))"
+        "find": "ImGui.TextUnformatted(disp?.Label ?? TcLoc.T(\"unknown\"))",
+        "replace": "ImGui.TextUnformatted(TcLoc.T(disp?.Label ?? \"unknown\"))"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UIMisc.SectionHeader(group);",
+        "replace": "UIMisc.SectionHeader(TcLoc.T(group));"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UIMisc.SectionHeader(root.Name);",
+        "replace": "UIMisc.SectionHeader(TcLoc.T(root.Name));"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{root.Name} / {label}\" : label);",
+        "replace": "$\"{TcLoc.T(root.Name)} / {TcLoc.T(label)}\" : TcLoc.T(label));"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UIMisc.SectionHeader(pageStart.Name);",
+        "replace": "UIMisc.SectionHeader(TcLoc.T(pageStart.Name));"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UIMisc.SectionHeader(newSection.Label);",
+        "replace": "UIMisc.SectionHeader(TcLoc.T(newSection.Label));"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{n.Name}###{string.Join",
+        "replace": "$\"{TcLoc.T(n.Name)}###{string.Join"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{label}###{key ??",
+        "replace": "$\"{TcLoc.T(label)}###{key ??"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{label(n)}###node\"",
+        "replace": "$\"{TcLoc.T(label(n))}###node\""
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{attrs.Label}{(radio",
+        "replace": "$\"{TcLoc.T(attrs.Label)}{(radio"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "$\"{options[i]}###{i}\"",
+        "replace": "$\"{TcLoc.T(options[i])}###{i}\""
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UICombo.Bool($\"##{attrs.Label}\", combo.Values, ref v)",
+        "replace": "UICombo.Bool($\"##{attrs.Label}\", Array.ConvertAll(combo.Values, s => TcLoc.T(s)), ref v)"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "UICombo.Enum($\"##{attrs.Label}\", ref v)",
+        "replace": "UICombo.Enum($\"##{attrs.Label}\", ref v, p => TcLoc.T(UICombo.EnumString(p)))"
+      },
+      {
+        "file": "Config/ConfigUI.cs",
+        "find": "ImGui.TextUnformatted(help);",
+        "replace": "ImGui.TextUnformatted(TcLoc.T(help));"
+      },
+      {
+        "file": "Config/AboutTab.cs",
+        "find": "UIMisc.SectionHeader(title);",
+        "replace": "UIMisc.SectionHeader(TcLoc.T(title));"
       },
       {
         "file": "Config/ConfigChangelog.cs",
-        "find": "ImGui.TextUnformatted(disp?.Label ?? TcLoc.T(\"unknown\"))",
-        "replace": "ImGui.TextUnformatted(TcLoc.T(disp?.Label ?? \"unknown\"))"
+        "find": "UIMisc.HelpMarker(disp.Tooltip)",
+        "replace": "UIMisc.HelpMarker(TcLoc.T(disp.Tooltip))"
       }
     ],
     "keys": [
@@ -275,7 +297,8 @@
       "Can be hooked by other plugins to automate entire duties.",
       "Useful for creating boss modules, analyzing problems with them, and making CD plans.",
       "When asking for help, make sure to provide a replay! Please note that replays will contain your player name!",
-      "Enabled in Settings > Show replay management UI (or enable auto recording)."
+      "Enabled in Settings > General > Replays > Show replay management UI (or enable auto recording).",
+      "Other"
     ]
   },
   "strings": {
@@ -293,7 +316,7 @@
     "Control": "",
     "Alt": "",
     "Shift": "",
-    "LMB + RMB": "",
+    "LMB + RMB": "滑鼠左鍵 + 右鍵",
     "Hold to allow movement while casting": "按住此鍵時允許詠唱中移動",
     "Automatically cancel a cast when target is dead": "目標死亡時自動取消詠唱",
     "Prevent movement and action execution when pyretic-like mechanics are imminent (set to 0 to disable, otherwise increase threshold depending on your ping).": "熱病類機制即將生效時禁止移動與施放技能（設為 0 停用，否則依你的延遲調高門檻）。",
@@ -398,7 +421,7 @@
     "Not part of the standard rotation. Use the Healer AI module instead.": "不屬於標準循環。請改用 Healer AI 模組。",
     "Add Healer AI": "加入 Healer AI",
     "Don't show this suggestion again": "不再顯示此建議",
-    "L{0}-{1} {2}": "",
+    "L{0}-{1} {2}": "L{0}-{1} {2}",
     "Author/contributors: {0}": "作者／貢獻者：{0}",
     "Quality: {0}/{1} {2}": "品質：{0}/{1} {2}",
     "Class: {0}": "職業：{0}",
@@ -415,10 +438,10 @@
     "Comment": "註解",
     "Override priority": "覆寫優先度",
     "Target": "目標",
-    "OID": "",
+    "OID": "OID",
     "Waymark": "場地標記",
-    "X": "",
-    "Z": "",
+    "X": "X",
+    "Z": "Z",
     "Offset": "偏移",
     "Direction": "方向",
     "In degrees; 0 is south, increases CCW (so 90 is E, 180 is N, -90 is W)": "單位為度；0 是南方，逆時針增加（90 是東、180 是北、-90 是西）",
@@ -502,7 +525,7 @@
     "Draw waypoints in game world": "在遊戲世界中繪製路徑點",
     "Use dash abilities for navigation (Smudge, Elusive Jump, etc)": "導航時使用位移技能（速塗、迴避跳躍等）",
     "Boss Mod (vbm) provides boss fight radar, auto-rotation, cooldown planning, and AI. All of its modules can be toggled individually. Support for it can be found in the Discord server linked at the bottom of this tab.": "Boss Mod（vbm）提供頭目戰雷達、自動循環、CD 規劃與 AI。每個模組都可以個別開關。支援請洽本分頁底部連結的 Discord 伺服器。",
-    "Puni.sh Discord": "",
+    "Puni.sh Discord": "Puni.sh Discord",
     "Boss Mod Repository": "Boss Mod 原始碼庫",
     "Boss Mod Wiki Tutorials": "Boss Mod Wiki 教學",
     "Open Replay Folder": "開啟重播資料夾",
@@ -554,7 +577,7 @@
     "For the radar to be the same size as it was before this update, you should set it to {0:f2}.": "若要讓雷達維持更新前的大小，應設為 {0:f2}。",
     "Set it for me": "幫我設定",
     "You can now use": "現在可以在巨集中使用",
-    "/vbm macro": "",
+    "/vbm macro": "/vbm macro",
     "in your macros to enable custom queueing for the duration of the macro.": "，在巨集執行期間啟用自訂排隊。",
     "The server info bar settings have been moved. They now have their own separate section in the Settings tab.": "伺服器資訊列設定已移動，現在在設定分頁中有獨立的區塊。",
     "You can now configure individual presets to be shown in the info bar. Once configured, clicking on the preset name will turn it on and off, and right clicking on it will open a context menu with more options.": "現在可以設定個別預設顯示在資訊列。設定後，點擊預設名稱可開關該預設，右鍵點擊則開啟有更多選項的選單。",
@@ -568,7 +591,7 @@
     "Search:": "搜尋：",
     "Expansion": "資料片",
     "Category": "類別",
-    "icon": "",
+    "icon": "圖示",
     "e.g. \"Ultimate\"": "例如「絕境戰」",
     "Type here to search for any specific instance by its respective title.": "在此輸入名稱以搜尋特定副本。",
     "Hide expansion": "隱藏此資料片",
@@ -577,7 +600,7 @@
     "Hide other categories": "隱藏其他類別",
     "Disable all modules in this category": "停用此類別的所有模組",
     "All modules in this category are disabled. Individual module settings are ignored.": "此類別的所有模組已停用，個別模組設定將被忽略。",
-    "icons": "",
+    "icons": "圖示",
     "Edit {0} '{1}' ({2})": "編輯 {0}「{1}」（{2}）",
     "New plan for {0}...": "為 {0} 建立新計畫...",
     "Party Roles": "小隊職能",
@@ -627,7 +650,7 @@
     "A separate info bar entry will be created for each preset you select here. The entry can be clicked to toggle the preset on and off.": "在此選擇的每個預設都會在資訊列建立獨立的項目。點擊該項目可開關該預設。",
     "Radar": "雷達",
     "CD Planner": "CD 規劃器",
-    "AI": "",
+    "AI": "AI",
     "Provides an on-screen window that contains an area mini-map showing player positions, boss position(s), various imminent AoEs, and other mechanics.": "提供一個畫面上的視窗，內含區域小地圖，顯示玩家位置、頭目位置、即將到來的各種 AoE 及其他機制。",
     "Useful because you don't have to remember what ability names mean.": "很實用，因為你不必記住每個技能名稱代表什麼。",
     "See exactly whether you're getting clipped by incoming AoE or not.": "清楚看出自己會不會被即將到來的 AoE 擦到。",
@@ -648,6 +671,130 @@
     "Enabled in Settings > Show replay management UI (or enable auto recording).": "可在 設定 > 顯示重播管理介面 啟用（或啟用自動錄製）。",
     "<new>": "<新增>",
     "Add new...": "新增...",
-    "Select...": "選擇..."
+    "Select...": "選擇...",
+    "Miscellaneous settings": "雜項設定",
+    "Automatically complete QTEs": "自動完成 QTE",
+    "Nothing": "無",
+    "CTRL": "CTRL",
+    "ALT": "ALT",
+    "SHIFT": "SHIFT",
+    "Hold to disable": "按住時停用",
+    "Automatically cancel cast if target dies": "目標死亡時自動取消詠唱",
+    "Prevent movement and actions during pyretic/stillness": "熱病／靜止類機制期間禁止移動與使用技能",
+    "Anticipation window (seconds)": "提前時間（秒）",
+    "Prevent undesired movement during Temporary Misdirection": "方向錯亂期間防止非預期的移動",
+    "Maximum facing deviation (degrees)": "最大面向偏差（度）",
+    "Automatic target selection for ground-targeted abilities:": "地面指定技能的自動目標選擇：",
+    "Turbo hotbars": "熱鍵欄連發",
+    "Holding a hotbar keybind keeps using the slot": "按住熱鍵欄按鍵時持續使用該欄位",
+    "Repeat interval (ms)": "重複間隔（毫秒）",
+    "Job-specific": "職業專用",
+    "Custom combos": "自訂連擊",
+    "Enable custom combos": "啟用自訂連擊",
+    "Enable combo hotbars": "啟用連擊熱鍵欄",
+    "Saves your hotbar layout on top of the normal ones while vbm is loaded.": "vbm 載入期間，將你的熱鍵欄配置疊加在一般熱鍵欄之上。",
+    "Show vanilla layout": "顯示原本的配置",
+    "Hide the combo layout. Use this to edit your vanilla hotbars.": "隱藏連擊配置。要編輯原本的熱鍵欄時請使用此選項。",
+    "Log in to set up your hotbars.": "登入後才能設定熱鍵欄。",
+    "Showing your PvP hotbars": "目前顯示 PvP 熱鍵欄",
+    "Showing your hotbars for the current job": "目前顯示現職業的熱鍵欄",
+    "Click a slot to set it up.": "點擊欄位即可設定。",
+    "{0} action(s) waiting to be added to your combo hotbars when you unlock them:": "{0} 個技能將在解鎖後加入連擊熱鍵欄：",
+    "Discard waiting actions": "捨棄等待中的技能",
+    "Dismiss": "關閉",
+    "(shared)": "（共用）",
+    "Cover all": "全部覆蓋",
+    "Uncover all": "全部取消覆蓋",
+    "{0}, slot {1}: {2}": "{0}，欄位 {1}：{2}",
+    "Covered: {0}": "已覆蓋：{0}",
+    "Not covered, shows your normal hotbar": "未覆蓋，顯示一般熱鍵欄",
+    "Uncover": "取消覆蓋",
+    "Cover": "覆蓋",
+    "Preset:": "預設：",
+    "<not bound>": "<未綁定>",
+    "Right now: {0}{1}": "目前：{0}{1}",
+    "Right now: works as usual": "目前：照常運作",
+    "Search...": "搜尋…",
+    "Tick all": "全部勾選",
+    "Untick all": "全部取消勾選",
+    "lv{0}": "Lv{0}",
+    "Print AI status changes to chat": "在聊天視窗顯示 AI 狀態變更",
+    "not supported by this module": "此模組不支援",
+    "Upcoming:": "即將到來：",
+    "nothing in the next minute": "一分鐘內沒有",
+    "Modules:": "模組：",
+    "none": "無",
+    "GCD {0:f2} · Anim lock {1:f2}+{2:f2} · Combo {3:f1}{4}": "GCD {0:f2} · 動畫鎖定 {1:f2}+{2:f2} · 連擊 {3:f1}{4}",
+    "Nothing queued": "佇列中沒有技能",
+    "Action": "技能",
+    "Priority": "優先度",
+    "{0} (queued as {1})": "{0}（以 {1} 排入佇列）",
+    "Self": "自己",
+    "Show in server info bar": "顯示於伺服器資訊列",
+    "Open in preset editor": "在預設編輯器中開啟",
+    "Radar & Modules": "雷達與模組",
+    "Wrap upcoming mechanics onto multiple lines": "將即將到來的機制換行顯示",
+    "If disabled, upcoming mechanics are shown on a single line.\r\nIf they do not all fit, the next mechanic is always shown, then plain mechanics are hidden before tankbusters, raidwides and knockbacks.\r\nWhen wrapping, the number of lines is still limited by the reserved text lines setting below.": "停用時，即將到來的機制只顯示在單一行。\r\n若放不下，一定會顯示下一個機制，並優先隱藏一般機制，再來才是坦克重擊、全場 AOE 與擊退。\r\n換行時，行數仍受下方「保留的文字行數」限制。",
+    "Maximum number of upcoming mechanics to show": "最多顯示幾個即將到來的機制",
+    "Text lines reserved above the radar": "雷達上方保留的文字行數",
+    "Text hints use this many lines above the radar, so the radar stays in place.\r\nIf there is not enough room, the mechanic sequence is shortened first so player and raidwide hints stay visible.\r\nSet to 0 to let the text grow and push the radar down. Has no effect if text hints are in a separate window.": "文字提示會使用雷達上方這麼多行，讓雷達位置固定不動。\r\n空間不足時會先縮短機制順序，讓玩家提示與全場 AOE 提示保持可見。\r\n設為 0 則文字會自由增長並把雷達往下推。文字提示使用獨立視窗時無效。",
+    "AI & Automation": "AI 與自動化",
+    "Show changelog": "顯示更新紀錄",
+    "Version {0}": "版本 {0}",
+    "General": "一般",
+    "has been changed to be enabled by default. You can disable it in Settings -> Action Tweaks.": "已改為預設啟用。可在 設定 -> 技能調整 中停用。",
+    "Show changes since:": "顯示此版本之後的變更：",
+    "Show everything": "顯示全部",
+    "No changes since {0}.": "自 {0} 以來沒有變更。",
+    "Reset to default": "重設為預設值",
+    "Unassigned": "未指派",
+    "WIP: some mechanics may be missing or wrong. Only loaded with \"Allow WIP modules\" enabled.": "開發中：部分機制可能缺漏或有誤。僅在啟用「允許開發中模組」時載入。",
+    "Complete": "完成",
+    "Export...": "匯出…",
+    "Interface": "介面",
+    "Hide windows when game UI is hidden": "遊戲介面隱藏時一併隱藏視窗",
+    "Occlude in-world guide elements": "遮蔽場景內的導引圖形",
+    "If enabled, shapes that BossMod draws in the game world, such as movement hints and deep dungeon trap indicators, will appear 'behind' other objects the same way that native AOE indicators do.": "啟用後，BossMod 在遊戲場景中繪製的圖形（例如移動提示與深層迷宮陷阱標示）會像遊戲原生的 AOE 標示一樣，被其他物件遮住。",
+    "Occluded item transparency": "被遮蔽圖形的透明度",
+    "Autorotation status indicator": "自動循環狀態標示",
+    "Anonymize replays": "將重播匿名化",
+    "If this option is disabled, replays will contain your player's name, as well as the names of any other players you encounter. They will also contain the content IDs of you and your party members.": "停用此選項時，重播會包含你的角色名稱與遇到的其他玩家名稱，也會包含你與隊員的 content ID。",
+    "Organize replays into zone- or duty-specific folders": "依區域或任務將重播分資料夾存放",
+    "If this option is enabled, the 'Max replays to keep' limit will be applied individually to each folder, NOT your overall total number of replays.": "啟用後，「最多保留的重播數量」會分別套用到每個資料夾，而不是重播總數。",
+    "Automatically upload anonymous replays": "自動上傳匿名重播",
+    "Animation lock": "動畫鎖定",
+    "Movement & casting": "移動與詠唱",
+    "Targeting & queueing": "選取目標與技能佇列",
+    "Radar window": "雷達視窗",
+    "Radar contents": "雷達內容",
+    "Text hints": "文字提示",
+    "In-world hints": "場景內提示",
+    "Arena": "場地",
+    "Planner": "計畫表",
+    "In-game overlay": "遊戲內疊加顯示",
+    "In combat": "戰鬥中",
+    "In duty": "任務中",
+    "In duty or combat": "任務中或戰鬥中",
+    "In duty and combat": "任務中且戰鬥中",
+    "Show player hitbox pixel": "顯示玩家判定點",
+    "Indicator size": "標示大小",
+    "As melee or tank": "擔任近戰或坦克時",
+    "Always": "總是",
+    "Show target range indicator": "顯示目標距離標示",
+    "As tank": "擔任坦克時",
+    "Show enemy autoattack range indicator": "顯示敵人自動攻擊範圍標示",
+    "Highlight current slice": "醒目顯示目前所在的區塊",
+    "Colors": "顏色",
+    "Pixel color": "判定點顏色",
+    "Default ring color": "預設圓環顏色",
+    "Ring color: rear": "圓環顏色：背面",
+    "Ring color: flank": "圓環顏色：側面",
+    "Ring color: front": "圓環顏色：正面",
+    "Positional (imminent, correct)": "身位（即將使用，正確）",
+    "Positional (imminent, incorrect)": "身位（即將使用，錯誤）",
+    "Positional (future, correct)": "身位（之後使用，正確）",
+    "Positional (future, incorrect)": "身位（之後使用，錯誤）",
+    "Enabled in Settings > General > Replays > Show replay management UI (or enable auto recording).": "可在 設定 > 一般 > 重播 > 顯示重播管理介面 啟用（或啟用自動錄製）。",
+    "Other": "其他"
   }
 }

@@ -1,7 +1,7 @@
 ﻿namespace BossMod.Stormblood.Ultimate.UWU;
 
 class P1Slipstream(BossModule module) : Components.StandardAOEs(module, AID.Slipstream, new AOEShapeCone(11.7f, 45.Degrees()));
-class P1Downburst(BossModule module) : Components.Cleave(module, AID.Downburst, new AOEShapeCone(11.7f, 45.Degrees()));
+class P1Downburst(BossModule module) : Components.Cleave(module, AID.Downburst, new AOEShapeCone(11.7f, 65.Degrees()));
 class P1EyeOfTheStorm(BossModule module) : Components.StandardAOEs(module, AID.EyeOfTheStorm, new AOEShapeDonut(12, 25));
 class P1Gigastorm(BossModule module) : Components.StandardAOEs(module, AID.Gigastorm, new AOEShapeCircle(6.5f));
 class P2RadiantPlume(BossModule module) : Components.StandardAOEs(module, AID.RadiantPlumeAOE, 8);
@@ -9,7 +9,6 @@ class P2Incinerate(BossModule module) : Components.Cleave(module, AID.Incinerate
 class P3RockBuster(BossModule module) : Components.Cleave(module, AID.RockBuster, new AOEShapeCone(10.55f, 60.Degrees()), (uint)OID.Titan); // TODO: verify angle
 class P3MountainBuster(BossModule module) : Components.Cleave(module, AID.MountainBuster, new AOEShapeCone(15.55f, 45.Degrees()), (uint)OID.Titan); // TODO: verify angle
 class P3WeightOfTheLand(BossModule module) : Components.StandardAOEs(module, AID.WeightOfTheLandAOE, 6);
-class P3Upheaval(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Upheaval, 24, true);
 class P3Tumult(BossModule module) : Components.CastCounter(module, AID.Tumult);
 class P4Blight(BossModule module) : Components.CastCounter(module, AID.Blight);
 class P4HomingLasers(BossModule module) : Components.SpreadFromCastTargets(module, AID.HomingLasers, 4);
@@ -19,7 +18,6 @@ class P5AetherochemicalLaserCenter(BossModule module) : Components.StandardAOEs(
 class P5AetherochemicalLaserRight(BossModule module) : Components.StandardAOEs(module, AID.AetherochemicalLaserRight, new AOEShapeRect(46, 4));
 class P5AetherochemicalLaserLeft(BossModule module) : Components.StandardAOEs(module, AID.AetherochemicalLaserLeft, new AOEShapeRect(46, 4));
 class P5LightPillar(BossModule module) : Components.StandardAOEs(module, AID.LightPillarAOE, 3); // TODO: consider showing circle around baiter
-class P5AethericBoom(BossModule module) : Components.KnockbackFromCastTarget(module, AID.AethericBoom, 10);
 
 [ModuleInfo(PrimaryActorOID = (uint)OID.Garuda, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 539, PlanLevel = 70)]
 public class UWU : BossModule
@@ -29,6 +27,8 @@ public class UWU : BossModule
     private readonly IReadOnlyList<Actor> _ultima;
     private Actor? _mainIfrit;
 
+    public static readonly ArenaBoundsSquare PathfindHugBorderBounds = new(22);
+
     public IReadOnlyList<Actor> Ifrits { get; }
 
     public Actor? Garuda() => PrimaryActor.IsDestroyed ? null : PrimaryActor;
@@ -37,7 +37,7 @@ public class UWU : BossModule
     public Actor? Lahabrea() => _lahabrea.FirstOrDefault();
     public Actor? Ultima() => _ultima.FirstOrDefault();
 
-    public UWU(ModuleInit init) : base(init, new(100, 100), new ArenaBoundsCircle(20))
+    public UWU(ModuleInit init) : base(init, new(100, 100), new ArenaBoundsCircle(19.5f))
     {
         Ifrits = Enemies(OID.Ifrit);
         _titan = Enemies(OID.Titan);

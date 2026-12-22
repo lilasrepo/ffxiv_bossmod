@@ -1,5 +1,7 @@
-﻿using BossMod.Services;
+using BossMod.ActionTweaks.CustomCombos;
+using BossMod.Services;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
@@ -10,7 +12,8 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Client.UI.Shell;
-using System.Runtime.InteropServices;
+using Microsoft.Extensions.Hosting;
+using System.Threading;
 using CSActionType = FFXIVClientStructs.FFXIV.Client.Game.ActionType;
 
 namespace BossMod;
@@ -30,8 +33,18 @@ namespace BossMod;
 //    ground-targeted actions can't be queued, making using them efficiently tricky
 //    this feature allows queueing them, plus provides options to execute them automatically either at target's position or at cursor's position
 // 7. auto cancel cast utility
+// 8. autorot suggestions for hotbar slot combos
 // TODO: should not be public!
-public sealed unsafe class ActionManagerEx : IAmex
+public sealed unsafe class ActionManagerEx(
+    WorldState ws,
+    AIHints hints,
+    MovementOverride movement,
+    IPluginLog logger,
+    ICondition condition,
+    ConfigRoot configRoot,
+    SlotComboService slotCombos,
+    AutorotationSuggestions suggestions
+) : IAmex, IHostedService, IDisposable
 {
     public ActionID CastSpell => new(ActionType.Spell, _inst->CastSpellId);
     public ActionID CastAction => new((ActionType)_inst->CastActionType, _inst->CastActionId);
@@ -48,51 +61,47 @@ public sealed unsafe class ActionManagerEx : IAmex
     public Event<ClientActionRequest> ActionRequestExecuted { get; } = new();
     public Event<ulong, ActorCastEvent> ActionEffectReceived { get; } = new();
 
-    public ActionTweaksConfig Config { get; } = Service.Config.Get<ActionTweaksConfig>();
+    public ActionTweaksConfig Config { get; } = configRoot.Get<ActionTweaksConfig>();
     public ActionQueue.Entry AutoQueue { get; private set; }
     public bool MoveMightInterruptCast { get; private set; } // if true, moving now might cause cast interruption (for current or queued cast)
-    private readonly ActionManager* _inst = ActionManager.Instance();
-    private readonly WorldState _ws;
-    private readonly AIHints _hints;
-    private readonly MovementOverride _movement;
-    private readonly ManualActionQueueTweak _manualQueue;
+    private ActionID _refusedAutoAction; // auto-queued action whose last execution attempt was refused
+    private ActionManager* _inst;
+    private readonly ManualActionQueueTweak _manualQueue = new(ws, hints);
     private readonly AnimationLockTweak _animLockTweak = new();
     private readonly CooldownDelayTweak _cooldownTweak = new();
-    private readonly CancelCastTweak _cancelCastTweak;
-    private readonly AutoDismountTweak _dismountTweak;
-    private readonly SmartRotationTweak _smartRotationTweak;
-    private readonly OutOfCombatActionsTweak _oocActionsTweak;
-    private readonly AutoAutosTweak _autoAutosTweak;
+    private readonly CancelCastTweak _cancelCastTweak = new(ws, hints);
+    private readonly AutoDismountTweak _dismountTweak = new(ws);
+    private readonly SmartRotationTweak _smartRotationTweak = new(ws, hints);
+    private readonly OutOfCombatActionsTweak _oocActionsTweak = new(ws);
+    private readonly AutoAutosTweak _autoAutosTweak = new(ws, hints);
+    private readonly ActionQueue _recommendationQueue = new();
 
-    private readonly HookAddress<ActionManager.Delegates.Update> _updateHook;
-    private readonly HookAddress<ActionManager.Delegates.UseAction> _useActionHook;
-    private readonly HookAddress<ActionManager.Delegates.UseActionLocation> _useActionLocationHook;
-    private readonly HookAddress<PublicContentBozja.Delegates.UseFromHolster> _useBozjaFromHolsterDirectorHook;
-    private readonly HookAddress<InstanceContentDeepDungeon.Delegates.UsePomander> _usePomanderHook;
-    private readonly HookAddress<InstanceContentDeepDungeon.Delegates.UseStone> _useStoneHook;
-    // TODO(api13): Crucible (game 7.5 content) -- InstanceContentCrucibleOfTheUnbroken is absent from FFXIVClientStructs 6966; the crucible item hook is not installed.
-    private readonly HookAddress<ActionEffectHandler.Delegates.Receive> _processPacketActionEffectHook;
-    private readonly HookAddress<AutoAttackState.Delegates.SetImpl> _setAutoAttackStateHook;
-
-    private delegate void ExecuteCommandGTDelegate(uint commandId, Vector3* position, uint param1, uint param2, uint param3, uint param4);
-    private readonly ExecuteCommandGTDelegate _executeCommandGT;
     private DateTime _nextAllowedExecuteCommand;
 
-    private readonly delegate* unmanaged<TargetSystem*, TargetSystem*> _autoSelectTarget;
+#nullable disable
+    private HookAddress<ActionManager.Delegates.Update> _updateHook;
+    private HookAddress<ActionManager.Delegates.UseAction> _useActionHook;
+    private HookAddress<ActionManager.Delegates.UseActionLocation> _useActionLocationHook;
+    private HookAddress<PublicContentBozja.Delegates.UseFromHolster> _useBozjaFromHolsterDirectorHook;
+    private HookAddress<InstanceContentDeepDungeon.Delegates.UsePomander> _usePomanderHook;
+    private HookAddress<InstanceContentDeepDungeon.Delegates.UseStone> _useStoneHook;
+    // TODO(api13): Crucible (game 7.5 content) -- InstanceContentCrucibleOfTheUnbroken is absent from FFXIVClientStructs 6966; the crucible item hook is not installed.
+    private HookAddress<ActionEffectHandler.Delegates.Receive> _processPacketActionEffectHook;
+    private HookAddress<AutoAttackState.Delegates.SetImpl> _setAutoAttackStateHook;
 
-    public ActionManagerEx(WorldState ws, AIHints hints, MovementOverride movement)
+    private delegate void ExecuteCommandGTDelegate(uint commandId, Vector3* position, uint param1, uint param2, uint param3, uint param4);
+    private ExecuteCommandGTDelegate _executeCommandGT;
+
+    private delegate TargetSystem* AutoSelectTarget(TargetSystem* targetSystem);
+    private AutoSelectTarget _autoSelectTarget;
+#nullable restore
+
+    public async System.Threading.Tasks.Task StartAsync(CancellationToken cancellationToken)
     {
-        _ws = ws;
-        _hints = hints;
-        _movement = movement;
-        _manualQueue = new(ws, hints);
-        _cancelCastTweak = new(ws, hints);
-        _dismountTweak = new(ws);
-        _smartRotationTweak = new(ws, hints);
-        _oocActionsTweak = new(ws);
-        _autoAutosTweak = new(ws, hints);
+        _inst = ActionManager.Instance();
 
-        Service.Log($"[AMEx] ActionManager singleton address = 0x{(ulong)_inst:X}");
+        logger.Debug($"[AMEx] ActionManager singleton address = 0x{(ulong)_inst:X}");
+        slotCombos.Connect(GetRecommendation);
         _updateHook = new(ActionManager.Addresses.Update, UpdateDetour);
         _useActionHook = new(ActionManager.Addresses.UseAction, UseActionDetour);
         _useActionLocationHook = new(ActionManager.Addresses.UseActionLocation, UseActionLocationDetour);
@@ -102,15 +111,11 @@ public sealed unsafe class ActionManagerEx : IAmex
         _processPacketActionEffectHook = new(ActionEffectHandler.Addresses.Receive, ProcessPacketActionEffectDetour);
         _setAutoAttackStateHook = new(AutoAttackState.Addresses.SetImpl, SetAutoAttackStateDetour);
 
-        // porting-note: HEAD sig "E8 ?? ?? ?? ?? EB 3D 8B 93 ?? ?? ?? ??" targets game 7.5; walk-back sig matches game 7.1.
-        var executeCommandGTAddress = Service.SigScanner.ScanText("E8 ?? ?? ?? ?? EB 3D 8B 93 ?? ?? ?? ??");
-        Service.Log($"ExecuteCommandGT address: 0x{executeCommandGTAddress:X}");
-        _executeCommandGT = Marshal.GetDelegateForFunctionPointer<ExecuteCommandGTDelegate>(executeCommandGTAddress);
-
-        var selectTargetAddress = Service.SigScanner.ScanText("E8 ?? ?? ?? ?? 48 8B CE E8 ?? ?? ?? ?? 48 3B C5");
-        Service.Log($"SelectTarget address: 0x{selectTargetAddress:X}");
-        _autoSelectTarget = (delegate* unmanaged<TargetSystem*, TargetSystem*>)selectTargetAddress;
+        _executeCommandGT = HookAddress<ExecuteCommandGTDelegate>.FnPtr("E8 ?? ?? ?? ?? EB 3D 8B 93 ?? ?? ?? ??");
+        _autoSelectTarget = HookAddress<AutoSelectTarget>.FnPtr("E8 ?? ?? ?? ?? 48 8B CE E8 ?? ?? ?? ?? 48 3B C5");
     }
+
+    System.Threading.Tasks.Task IHostedService.StopAsync(CancellationToken cancellationToken) => System.Threading.Tasks.Task.CompletedTask;
 
     public void Dispose()
     {
@@ -128,30 +133,44 @@ public sealed unsafe class ActionManagerEx : IAmex
     public void QueueManualActions()
     {
         _manualQueue.RemoveExpired();
-        _manualQueue.FillQueue(_hints.ActionsToExecute);
+        _manualQueue.FillQueue(hints.ActionsToExecute);
     }
 
     // finish gathering candidate actions for this frame: sort by priority and select best action to execute
     public void FinishActionGather()
     {
         AutoQueue = default;
-        var player = _ws.Party.Player();
+        var player = ws.Party.Player();
         if (player == null)
             return;
 
-        _oocActionsTweak.FillActions(player, _hints);
-        AutoQueue = _hints.ActionsToExecute.FindBest(_ws, player, _ws.Client.Cooldowns, EffectiveAnimationLock, _hints, _animLockTweak.DelayEstimate, _dismountTweak.AutoDismountEnabled);
+        _oocActionsTweak.FillActions(player, hints);
+        suggestions.Update(slotCombos.WantedPresets(), _animLockTweak.DelayEstimate, movement.IsMoving()); // regardless of whether autorotation is enabled
+        AutoQueue = hints.ActionsToExecute.FindBest(ws, player, ws.Client.Cooldowns, EffectiveAnimationLock, hints, _animLockTweak.DelayEstimate, _dismountTweak.AutoDismountEnabled);
         if (AutoQueue.Delay > 0)
             AutoQueue = default;
 
         if (AutoQueue.Priority < ActionQueue.Priority.ManualEmergency && !AutoQueue.Force)
         {
-            if (Config.PyreticThreshold > 0 && _hints.ImminentSpecialMode.mode == AIHints.SpecialMode.Pyretic && _hints.ImminentSpecialMode.activation < _ws.FutureTime(Config.PyreticThreshold + ApplicationDelay.Get(AutoQueue.Action)))
+            if (Config.AutoPyretic && hints.ImminentSpecialMode.mode.HasFlag(AIHints.SpecialMode.NoActions) && hints.ImminentSpecialMode.activation < ws.FutureTime(Config.PyreticThreshold + ApplicationDelay.Get(AutoQueue.Action)))
                 AutoQueue = default; // do not execute non-emergency actions when pyretic is imminent
 
-            if (_hints.FindEnemy(AutoQueue.Target)?.Priority == AIHints.Enemy.PriorityForbidden)
+            if (hints.FindEnemy(AutoQueue.Target)?.Priority == AIHints.Enemy.PriorityForbidden)
                 AutoQueue = default; // or if selected target is forbidden
         }
+    }
+
+    // best non-manual spell from the queue that passes the filter, even if it can't be used right now
+    private ActionQueue.Entry GetRecommendation(AIHints source, Func<ActionID, bool> filter)
+    {
+        var player = ws.Party.Player();
+        if (player == null)
+            return default;
+        _recommendationQueue.Clear();
+        foreach (var e in source.ActionsToExecute.Entries)
+            if (e.Action.Type == ActionType.Spell && !e.Manual && filter(e.Action))
+                _recommendationQueue.Entries.Add(e);
+        return _recommendationQueue.FindBest(ws, player, ws.Client.Cooldowns, EffectiveAnimationLock, source, _animLockTweak.DelayEstimate, _dismountTweak.AutoDismountEnabled);
     }
 
     public Vector3? GetWorldPosUnderCursor()
@@ -162,16 +181,15 @@ public sealed unsafe class ActionManagerEx : IAmex
 
     public void FaceDirection(Angle direction)
     {
-        Service.Log($"face direction requested: {direction}");
         var player = (Character*)GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
-        if (player != null)
+        // other players can see forced rotation during march so let's avoid that if possible :^)
+        if (player != null && !movement.PlayerHasForcedMarch())
         {
             var position = player->Position.ToSystem() + direction.ToDirection().ToVec3();
             _inst->AutoFaceTargetPosition(&position);
 
-            var pm = (PlayerMove*)player;
             // if rotation interpolation is in progress, we have to reset desired rotation to avoid game rotating us away next frame
-            pm->Move.Interpolation.DesiredRotation = direction.Rad;
+            player->MoveControllerEx.Interpolation.DesiredRotation = direction.Rad;
         }
     }
 
@@ -245,6 +263,7 @@ public sealed unsafe class ActionManagerEx : IAmex
     public ClientState.DutyAction[] GetDutyActions() => [GetDutyAction(0), GetDutyAction(1), GetDutyAction(2), GetDutyAction(3), GetDutyAction(4)];
 
     public uint GetAdjustedActionID(uint actionID) => _inst->GetAdjustedActionId(actionID);
+    public ActionID AdjustAction(ActionID action) => action.Type == ActionType.Spell ? new(ActionType.Spell, GetAdjustedActionID(action.ID)) : action;
 
     public uint GetSpellIdForAction(ActionID action) => ActionManager.GetSpellIdForAction((CSActionType)action.Type, action.ID);
 
@@ -445,16 +464,22 @@ public sealed unsafe class ActionManagerEx : IAmex
         // check whether movement is safe; block movement if not and if desired
         MoveMightInterruptCast &= CastTimeRemaining > 0; // previous cast could have ended without action effect
         // if we're not casting, but will start soon, moving might interrupt future cast
-        MoveMightInterruptCast |= imminentActionAdj && CastTimeRemaining <= 0 && _inst->AnimationLock < 0.1f && GetAdjustedCastTime(imminentActionAdj) > 0 && !CanMoveWhileCasting(imminentActionAdj) && (!IsGCD(imminentActionAdj) || GCD() < 0.1f);
+        // exception: if the game refused the queued auto action the last time it was tried, don't keep blocking movement
+        // otherwise you get the stutter cast loop of stopping, getting refused, starting to move and getting blocked again
+        var imminentRefused = !_inst->ActionQueued && _refusedAutoAction && AutoQueue.Action == _refusedAutoAction && GetActionStatus(NormalizeActionForQueue(AutoQueue.Action), AutoQueue.Target?.InstanceID ?? 0xE0000000) != 0;
+        MoveMightInterruptCast |= !imminentRefused && imminentActionAdj && CastTimeRemaining <= 0 && _inst->AnimationLock < 0.1f && GetAdjustedCastTime(imminentActionAdj) > 0 && !CanMoveWhileCasting(imminentActionAdj) && (!IsGCD(imminentActionAdj) || GCD() < 0.1f);
 
-        var blockMovementCast = Config.PreventMovingWhileCasting && MoveMightInterruptCast && _ws.Party.Player()?.MountId == 0;
+        // AI movement is always held back while it would interrupt a cast; the config option only controls whether user input is blocked too
+        var blockAutoMovementCast = MoveMightInterruptCast && ws.Party.Player()?.MountId == 0;
+        var blockMovementCast = Config.PreventMovingWhileCasting && blockAutoMovementCast;
 
-        var blockMovementStillness = Config.PyreticThreshold > 0 && _hints.ImminentSpecialMode.mode is AIHints.SpecialMode.Pyretic or AIHints.SpecialMode.PyreticMove && _hints.ImminentSpecialMode.activation < _ws.FutureTime(Config.PyreticThreshold);
+        var blockMovementStillness = Config.AutoPyretic && hints.ImminentSpecialMode.mode.HasFlag(AIHints.SpecialMode.NoMovement) && hints.ImminentSpecialMode.activation < ws.FutureTime(Config.PyreticThreshold);
 
         var blockMovement = blockMovementCast || blockMovementStillness;
 
         // note: if we cancel movement and start casting immediately, it will be canceled some time later - instead prefer to delay for one frame
-        var actionImminent = EffectiveAnimationLock <= 0 && AutoQueue.Action && !IsRecastTimerActive(AutoQueue.Action) && !(blockMovement && _movement.IsMoving());
+        var stoppingAutoMovement = blockAutoMovementCast && movement.IsMoving() && !movement.IsMoveRequested();
+        var actionImminent = EffectiveAnimationLock <= 0 && AutoQueue.Action && !IsRecastTimerActive(AutoQueue.Action) && !(blockMovement && movement.IsMoving()) && !stoppingAutoMovement;
         var desiredRotation = CalculateDesiredOrientation(actionImminent);
 
         // execute rotation, if needed
@@ -473,6 +498,7 @@ public sealed unsafe class ActionManagerEx : IAmex
             var actionAdj = NormalizeActionForQueue(AutoQueue.Action);
             var targetID = AutoQueue.Target?.InstanceID ?? 0xE0000000;
             var status = GetActionStatus(actionAdj, targetID);
+            _refusedAutoAction = status != 0 ? AutoQueue.Action : default;
             if (status == 0)
             {
                 // disable in-game auto rotation, to prevent fucking up with our logic
@@ -482,13 +508,13 @@ public sealed unsafe class ActionManagerEx : IAmex
             }
             else if (_dismountTweak.IsMountPreventingAction(actionAdj))
             {
-                Service.Log("[AMEx] Trying to dismount...");
+                logger.Debug("[AMEx] Trying to dismount...");
                 autoDismount = _dismountTweak.AutoDismountEnabled;
             }
             else
             {
-                Service.Log($"[AMEx] Can't execute prio {AutoQueue.Priority} action {AutoQueue.Action} (=> {actionAdj}) @ {targetID:X}: status {status} '{Service.LuminaRow<Lumina.Excel.Sheets.LogMessage>(status)?.Text}'");
-                blockMovementCast = blockMovementStillness = false;
+                logger.Info($"[AMEx] Can't execute prio {AutoQueue.Priority} action {AutoQueue.Action} (=> {actionAdj}) @ {targetID:X}: status {status} '{Service.LuminaRow<Lumina.Excel.Sheets.LogMessage>(status)?.Text}'");
+                blockMovementCast = blockAutoMovementCast = blockMovementStillness = false;
             }
         }
 
@@ -496,28 +522,31 @@ public sealed unsafe class ActionManagerEx : IAmex
         _cooldownTweak.StopAdjustment(); // clear any potential adjustments
 
         // doing it here so we can unblock movement early; cast canceling is serverside but movement is not
-        if (_ws.Party.Player()?.CastInfo != null && _cancelCastTweak.ShouldCancel(_ws.CurrentTime, _hints.ForceCancelCast))
+        if (ws.Party.Player()?.CastInfo != null && _cancelCastTweak.ShouldCancel(ws.CurrentTime, hints.WantCancelCast))
         {
             UIState.Instance()->Hotbar.CancelCast();
-            blockMovementCast = false;
+            blockMovementCast = blockAutoMovementCast = false;
         }
 
-        _movement.MovementBlocked = blockMovementCast || blockMovementStillness;
+        movement.MovementBlocked = blockMovementCast || blockMovementStillness;
+        movement.AutoMovementBlocked = blockAutoMovementCast;
 
-        if (!GameMain.IsInPvPArea() && !Service.Condition.Any(ConditionFlag.DutyRecorderPlayback, ConditionFlag.InThisState89))
+        if (!GameMain.IsInPvPArea() && !condition.Any(ConditionFlag.DutyRecorderPlayback, ConditionFlag.InThisState89))
         {
             var autosEnabled = UIState.Instance()->WeaponState.AutoAttackState.IsAutoAttacking;
-            if (_autoAutosTweak.GetDesiredState(autosEnabled, _ws.Party.Player()?.TargetID ?? 0) != autosEnabled)
+            if (_autoAutosTweak.GetDesiredState(autosEnabled, ws.Party.Player()?.TargetID ?? 0) != autosEnabled)
                 _inst->UseAction(CSActionType.GeneralAction, 1);
         }
 
-        var shouldDismount = _hints.WantDismount && _dismountTweak.AllowManualDismount() || autoDismount && _dismountTweak.AllowAutoDismount();
+        var shouldDismount = hints.WantDismount && _dismountTweak.AllowManualDismount() || autoDismount && _dismountTweak.AllowAutoDismount();
 
-        if (!_movement.FollowPathActive() && shouldDismount)
+        if (!movement.FollowPathActive() && shouldDismount)
             _inst->UseAction(CSActionType.GeneralAction, 23);
 
         if (MacroCapture && RaptureShellModule.Instance()->MacroCurrentLine < 0)
             MacroCapture = false;
+
+        slotCombos.Update();
     }
 
     // note: targetId is usually your current primary target (or 0xE0000000 if you don't target anyone), unless you do something like /ac XXX <f> etc
@@ -544,8 +573,16 @@ public sealed unsafe class ActionManagerEx : IAmex
             }
         }
 
-        (ulong, Vector3?) getAreaTarget() => targetOverridden ? (targetId, null) :
-            (Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget ? targetId : 0xE0000000, Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtCursor ? GetWorldPosUnderCursor() : null);
+        (ulong, Vector3?) getAreaTarget()
+        {
+            if (_inst->BallistaActive)
+                return (0xE0000000, null);
+
+            if (targetOverridden)
+                return (targetId, null);
+
+            return (Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget ? targetId : 0xE0000000, Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtCursor ? GetWorldPosUnderCursor() : null);
+        }
 
         // note: current implementation introduces slight input lag (on button press, next autorotation update will pick state updates, which will be executed on next action manager update)
         var canManualQueue = mode == ActionManager.UseActionMode.None || mode == ActionManager.UseActionMode.Macro && MacroCapture;
@@ -556,9 +593,9 @@ public sealed unsafe class ActionManagerEx : IAmex
         var res = _useActionHook.Original(self, actionType, actionId, targetId, extraParam, mode, comboRouteId, &areaTargeted);
         if (outOptAreaTargeted != null)
             *outOptAreaTargeted = areaTargeted;
-        if (areaTargeted && Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtCursor)
+        if (areaTargeted && Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtCursor && !_inst->BallistaActive)
             self->AreaTargetingExecuteAtCursor = true;
-        if (areaTargeted && Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget)
+        if (areaTargeted && Config.GTMode == ActionTweaksConfig.GroundTargetingMode.AtTarget && !_inst->BallistaActive)
             self->AreaTargetingExecuteAtObject = targetId;
         return res;
     }
@@ -634,7 +671,7 @@ public sealed unsafe class ActionManagerEx : IAmex
 
     private void UsePomanderDetour(InstanceContentDeepDungeon* self, uint slot)
     {
-        var action = _ws.DeepDungeon.GetPomanderActionID((int)slot);
+        var action = ws.DeepDungeon.GetPomanderActionID((int)slot);
         if (_manualQueue.Push(action, 0xE0000000, 0, false, () => (0, null), () => 0xE0000000))
             return;
 
@@ -647,7 +684,7 @@ public sealed unsafe class ActionManagerEx : IAmex
             return;
 
         var dd = EventFramework.Instance()->GetInstanceContentDeepDungeon();
-        var slot = _ws.DeepDungeon.GetPomanderSlot((PomanderID)action.ID);
+        var slot = ws.DeepDungeon.GetPomanderSlot((PomanderID)action.ID);
         if (dd != null && slot >= 0)
         {
             var prevRot = GetPlayerRotation();
@@ -717,17 +754,18 @@ public sealed unsafe class ActionManagerEx : IAmex
             // TODO: reconsider the condition:
             // - do we want to do non-anim-lock related things (eg unblock movement override) when we get action with 'force anim lock' flag?
             if (currAnimLock != prevAnimLock)
-                Service.Log($"[AMEx] Animation lock updated by non-player-initiated action: #{header->SourceSequence} {casterID:X} {info.Action} {prevAnimLock:f3} -> {currAnimLock:f3}");
+                logger.Info($"[AMEx] Animation lock updated by non-player-initiated action: #{header->SourceSequence} {casterID:X} {info.Action} {prevAnimLock:f3} -> {currAnimLock:f3}");
             return;
         }
 
         MoveMightInterruptCast = false; // slidecast window start
-        _movement.MovementBlocked = false; // unblock input unconditionally on successful cast (I assume there are no instances where we need to immediately start next GCD?)
+        movement.MovementBlocked = false; // unblock input unconditionally on successful cast (I assume there are no instances where we need to immediately start next GCD?)
+        movement.AutoMovementBlocked = false;
 
         // animation lock delay update
         var animLockReduction = _animLockTweak.Apply(header->SourceSequence, prevAnimLock, _inst->AnimationLock, packetAnimLock, header->AnimationLock, out var animLockDelay);
         _inst->AnimationLock -= animLockReduction;
-        Service.Log($"[AMEx] AEP #{header->SourceSequence} {prevAnimLock:f3} {info.Action} -> ALock={currAnimLock:f3} (delayed by {animLockDelay:f3}) -> {_inst->AnimationLock:f3}), Flags={header->Flags:X}, CTR={CastTimeRemaining:f3}, GCD={GCD():f3}");
+        logger.Debug($"[AMEx] AEP #{header->SourceSequence} {prevAnimLock:f3} {info.Action} -> ALock={currAnimLock:f3} (delayed by {animLockDelay:f3}) -> {_inst->AnimationLock:f3}), Flags={header->Flags:X}, CTR={CastTimeRemaining:f3}, GCD={GCD():f3}");
     }
 
     private void HandleActionRequest(ActionID action, uint seq, ulong targetID, Vector3 targetPos, Angle prevRot, Angle currRot)
@@ -748,7 +786,7 @@ public sealed unsafe class ActionManagerEx : IAmex
 
         var (castElapsed, castTotal) = _inst->CastSpellId != 0 ? (_inst->CastTimeElapsed, _inst->CastTimeTotal) : (0, 0);
         var (recastElapsed, recastTotal) = recast != null ? (recast->Elapsed, recast->Total) : (0, 0);
-        Service.Log($"[AMEx] UAL #{seq} {action} @ {targetID:X} / {Utils.Vec3String(targetPos)}, ALock={_inst->AnimationLock:f3}, CTR={CastTimeRemaining:f3}, CD={recastElapsed:f3}/{recastTotal:f3}, GCD={GCD():f3}");
+        logger.Debug($"[AMEx] UAL #{seq} {action} @ {targetID:X} / {Utils.Vec3String(targetPos)}, ALock={_inst->AnimationLock:f3}, CTR={CastTimeRemaining:f3}, CD={recastElapsed:f3}/{recastTotal:f3}, GCD={GCD():f3}");
         ActionRequestExecuted.Fire(new(action, targetID, targetPos, seq, _inst->AnimationLock, castElapsed, castTotal, recastElapsed, recastTotal));
     }
 
@@ -758,7 +796,7 @@ public sealed unsafe class ActionManagerEx : IAmex
     {
         if (value && !_autoAutosTweak.GetDesiredState(true, TargetSystem.Instance()->GetTargetObjectId()))
         {
-            Service.Log($"[AMEx] Prevented starting autoattacks");
+            logger.Debug($"[AMEx] Prevented starting autoattacks");
             return true;
         }
         return _setAutoAttackStateHook.Original(self, value, sendPacket, isInstant);

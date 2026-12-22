@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 
 namespace BossMod;
 
@@ -85,6 +85,12 @@ public sealed record class ActionDefinition(ActionID ID)
     public bool IsRoleAction; // unlocked conditions are different for these
     public float InstantAnimLock = 0.6f; // animation lock if ability is instant-cast
     public float CastAnimLock = 0.1f; // animation lock if ability is non-instant
+
+    // how long this action freezes the user in place
+    // TODO: this can be read from the .tmb file; the path is in the Key field of the ActionTimeline row pointed to by this action's AnimationEnd
+    // the C125 (Animation Lock) track in Actor 0's timeline has a Duration value listed in terms of animation keyframes (1/30th of a second)
+    // reading tmb files looks like a massive pain in the ass and lumina doesn't support it so i just added the relevant values manually
+    public float PositionLock;
     public ConditionDelegate? AllowExecute; // optional condition, if it returns false, action is not executed
     public SmartTargetDelegate? SmartTarget; // optional target transformation for 'smart targeting' feature
     public TransformAngleDelegate? TransformAngle; // optional facing angle transformation
@@ -150,17 +156,19 @@ public sealed record class ActionDefinition(ActionID ID)
         return AllowedClasses[(int)player.Class] && checkLevel >= MinLevel && LinkUnlocked(UnlockLink);
     }
 
-    private static bool LinkUnlocked(uint link) => link == 0 || (ActionDefinitions.Instance.UnlockCheck?.Invoke(link) ?? true);
+    // FIXME: replays need to have quest state attached, this will just return whatever is unlocked on your actual character
+    // TODO: make a convenient UI for editing these in dalamock
+    private static bool LinkUnlocked(uint link) => Service.IsMock || link == 0 || Service.UnlockState.IsUnlockLinkUnlocked(link);
 }
 
 // database of all supported player-initiated actions
 // note that it is associated to a specific worldstate, so that it can be used for things like action conditions
 public sealed class ActionDefinitions
 {
-    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action> _actionsSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Action>()!;
-    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Item> _itemsSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Item>()!;
-    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.RawRow> _cjcSheet = Service.LuminaGameData!.Excel.GetSheet<Lumina.Excel.RawRow>(null, "ClassJobCategory")!;
-    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Trait> _traitSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Trait>()!;
+    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action> _actionsSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Action>();
+    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Item> _itemsSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Item>();
+    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.RawRow> _cjcSheet = Service.LuminaGameData!.Excel.GetSheet<Lumina.Excel.RawRow>(null, "ClassJobCategory");
+    private readonly Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Trait> _traitSheet = Service.LuminaSheet<Lumina.Excel.Sheets.Trait>();
     private readonly Dictionary<ActionID, ActionDefinition> _definitions = [];
 
     public IEnumerable<ActionDefinition> Definitions => _definitions.Values;
@@ -177,16 +185,19 @@ public sealed class ActionDefinitions
     public static readonly ActionID IDSprint = new(ActionType.Spell, 3);
     public static readonly ActionID IDAutoAttack = new(ActionType.Spell, 7);
     public static readonly ActionID IDAutoShot = new(ActionType.Spell, 8);
+
+    // TODO: generalize based on mainstat -> highest available (-> ilevel sync?)
     public static readonly ActionID IDPotionStr = new(ActionType.Item, 1049234); // hq grade 3 gemdraught of strength
     public static readonly ActionID IDPotionDex = new(ActionType.Item, 1049235); // hq grade 3 gemdraught of dexterity
     public static readonly ActionID IDPotionVit = new(ActionType.Item, 1049236); // hq grade 3 gemdraught of vitality
     public static readonly ActionID IDPotionInt = new(ActionType.Item, 1049237); // hq grade 3 gemdraught of intelligence
     public static readonly ActionID IDPotionMnd = new(ActionType.Item, 1049238); // hq grade 3 gemdraught of mind
 
-    // TODO: remove later, this is for the ucob project
+    // TODO: generalize based on primary stats -> highest available
     public static readonly ActionID IDClamCake = new(ActionType.Item, 1049247);
     public static readonly ActionID IDFruitcake = new(ActionType.Item, 1049242);
     public static readonly ActionID IDPopcorn = new(ActionType.Item, 1049240);
+    public static readonly ActionID IDNachos = new(ActionType.Item, 1049239);
 
     // content specific consumables
     public static readonly ActionID IDPotionSustaining = new(ActionType.Item, 20309);
@@ -208,10 +219,9 @@ public sealed class ActionDefinitions
     public static readonly ActionID IDGeneralSprint = new(ActionType.General, 4);
     public static readonly ActionID IDGeneralDuty1 = new(ActionType.General, 26);
     public static readonly ActionID IDGeneralDuty2 = new(ActionType.General, 27);
+    public static readonly ActionID IDGeneralSetDown = new(ActionType.General, 18); // put down a carried object (bombs and rocks in old duties)
 
     public static readonly ActionDefinitions Instance = new();
-
-    public Func<uint, bool>? UnlockCheck;
 
     private ActionDefinitions()
     {
@@ -238,8 +248,12 @@ public sealed class ActionDefinitions
         RegisterItem(IDClamCake, 2.1f);
         RegisterItem(IDFruitcake, 2.1f);
         RegisterItem(IDPopcorn, 2.1f);
+        RegisterItem(IDNachos, 2.1f);
 
         RegisterItem(IDMiscItemGreens, 1.1f);
+
+        // general actions modules may queue
+        Register(IDGeneralSetDown, new(IDGeneralSetDown) { InstantAnimLock = 0.6f });
 
         // hp restoration pots
         RegisterItem(new(ActionType.Item, 4551), 1.1f); // potion
@@ -260,8 +274,6 @@ public sealed class ActionDefinitions
         for (var i = 1u; i <= 3; i++)
             RegisterDeepDungeon(new(ActionType.Magicite, i));
 
-        // crucible items are weird because 1. the player can carry duplicates and 2. different items have different allowed targets
-        // additionally, XBMItem has no reference to the Action sheet, and since both sets of IDs are contiguous, i'm tempted to say that the correspondence is hardcoded
         for (var i = CrucibleID.G1BeastPotion; i < CrucibleID.Count; i++)
         {
             var aid = new ActionID(ActionType.Crucible, (uint)i);
@@ -420,7 +432,7 @@ public sealed class ActionDefinitions
     private Lumina.Excel.Sheets.Trait TraitData(uint id) => _traitSheet.GetRowOrDefault(id) ?? default;
 
     // registration for different kinds of actions
-    public void RegisterSpell(ActionID aid, bool isPhysRanged = false, float instantAnimLock = 0.6f, float castAnimLock = 0.1f)
+    public void RegisterSpell(ActionID aid, bool isPhysRanged = false, float instantAnimLock = 0.6f, float castAnimLock = 0.1f, float positionLock = 0)
     {
         var data = ActionData(aid.ID);
         if (data.RowId == 0)
@@ -441,14 +453,15 @@ public sealed class ActionDefinitions
             MaxChargesBase = SpellBaseMaxCharges(data),
             InstantAnimLock = instantAnimLock,
             CastAnimLock = castAnimLock,
+            PositionLock = positionLock,
             IsRoleAction = data.IsRoleAction,
             Category = (ActionCategory)data.ActionCategory.RowId
         };
         Register(aid, def);
     }
 
-    public void RegisterSpell<AID>(AID aid, bool isPhysRanged = false, float instantAnimLock = 0.6f, float castAnimLock = 0.1f) where AID : Enum
-        => RegisterSpell(ActionID.MakeSpell(aid), isPhysRanged, instantAnimLock, castAnimLock);
+    public void RegisterSpell<AID>(AID aid, bool isPhysRanged = false, float instantAnimLock = 0.6f, float castAnimLock = 0.1f, float positionLock = 0) where AID : Enum
+        => RegisterSpell(ActionID.MakeSpell(aid), isPhysRanged, instantAnimLock, castAnimLock, positionLock);
 
     private void Register(ActionID aid, ActionDefinition definition) => _definitions.Add(aid, definition);
 
@@ -472,7 +485,7 @@ public sealed class ActionDefinitions
             AllowedTargets = targets,
             Range = range,
             CastTime = castTime,
-            RequiresLineOfSight = false,   // TODO(api13): Lumina's ItemAction has no Action RowRef here
+            RequiresLineOfSight = ActionData(spellId).RequiresLineOfSight, // porting-note(api13): ItemAction has no Action RowRef; its Type column is that row id
             MainCooldownGroup = cdgroup,
             Cooldown = cooldown,
             InstantAnimLock = animLock,
@@ -484,7 +497,7 @@ public sealed class ActionDefinitions
             AllowedTargets = targets,
             Range = range,
             CastTime = castTime,
-            RequiresLineOfSight = false,   // TODO(api13): Lumina's ItemAction has no Action RowRef here
+            RequiresLineOfSight = ActionData(spellId).RequiresLineOfSight, // porting-note(api13): ItemAction has no Action RowRef; its Type column is that row id
             MainCooldownGroup = cdgroup,
             Cooldown = cooldown * 0.9f,
             InstantAnimLock = animLock,
@@ -518,7 +531,18 @@ public sealed class ActionDefinitions
 
     private void RegisterDeepDungeon(ActionID id)
     {
-        _definitions[id] = new(id) { AllowedTargets = ActionTargets.Self, InstantAnimLock = 2.1f };
+        var posLock = id.Type switch
+        {
+            ActionType.Pomander => 1,
+            ActionType.Magicite => 85 / 30f,
+            _ => 0
+        };
+        _definitions[id] = new(id)
+        {
+            AllowedTargets = ActionTargets.Self,
+            InstantAnimLock = 2.1f,
+            PositionLock = posLock
+        };
     }
 
     // hardcoded mechanic implementations

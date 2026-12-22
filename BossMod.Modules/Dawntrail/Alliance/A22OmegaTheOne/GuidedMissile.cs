@@ -62,7 +62,7 @@ class GuidedMissileBait(BossModule module) : Components.CastCounter(module, AID.
     {
         if (_baits.FirstOrNull(b => b.Target == actor) is { } thisBait)
         {
-            List<Func<WPos, float>> selfShape = [];
+            List<DistFn> selfShape = [];
             foreach (var r in Raid.WithoutSlot().Exclude(actor))
                 selfShape.Add(ShapeDistance.Circle(r.Position - thisBait.Offset, 6));
 
@@ -70,7 +70,7 @@ class GuidedMissileBait(BossModule module) : Components.CastCounter(module, AID.
                 hints.AddForbiddenZone(ShapeDistance.Union(selfShape), thisBait.Activation);
         }
 
-        List<Func<WPos, float>> othersShape = [];
+        List<DistFn> othersShape = [];
         foreach (var b in _baits.Where(b => b.Target != actor))
             othersShape.Add(ShapeDistance.Circle(b.Target.Position + b.Offset, 6));
 
@@ -81,11 +81,7 @@ class GuidedMissileBait(BossModule module) : Components.CastCounter(module, AID.
     public override void DrawArenaForeground(int pcSlot, Actor pc)
     {
         foreach (var b in _baits)
-        {
-            if (Arena.Config.ShowOutlinesAndShadows)
-                Arena.AddCircle(b.Target.Position + b.Offset, 6, 0xFF000000, 2);
-            Arena.AddCircle(b.Target.Position + b.Offset, 6, ArenaColor.Danger);
-        }
+            Arena.AddCircleWithShadow(b.Target.Position + b.Offset, 6, ArenaColor.Danger);
     }
 
     public override PlayerPriority CalcPriority(int pcSlot, Actor pc, int playerSlot, Actor player, ref uint customColor) => _targetsMask[playerSlot] ? PlayerPriority.Danger : base.CalcPriority(pcSlot, pc, playerSlot, player, ref customColor);

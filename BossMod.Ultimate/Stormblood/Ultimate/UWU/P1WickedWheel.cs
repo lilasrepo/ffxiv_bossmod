@@ -70,3 +70,25 @@ class P4WickedWheel(BossModule module) : WickedWheel(module)
             Sources.Add((actor, ShapeCombined, WorldState.FutureTime(8.1f)));
     }
 }
+
+class P5WickedWheel(BossModule module) : WickedWheel(module)
+{
+    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
+    {
+        base.AddAIHints(slot, actor, assignment, hints);
+
+        if (NumCasts == 0 && Sources.Count > 0)
+            hints.AddForbiddenZone(ShapeDistance.InvertedCircle(Sources[0].source.Position, 10), Sources[0].activation);
+    }
+
+    public override void OnEventCast(Actor caster, ActorCastEvent spell)
+    {
+        base.OnEventCast(caster, spell);
+
+        if ((AID)spell.Action.ID == AID.WickedWheel && Module.FindComponent<P5ViscousAetheroplasmTriple>() is { } stack)
+        {
+            stack.Destination = (new(100, 93.3f), 1.5f);
+            stack.EnableHints = true;
+        }
+    }
+}

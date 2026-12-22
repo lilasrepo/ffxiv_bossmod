@@ -53,7 +53,8 @@ public enum SID : uint
     Bind = 3457, // Helper->player, extra=0x0
     SwordGlow = 2234, // none->SwordOfJustice, extra=0xA
     Burns = 3065, // none->player, extra=0x0
-    Doom = 4594, // Boss->player, extra=0x0
+    Doom1 = 4594, // Boss->player, extra=0x0
+    Doom2 = 5185, // Boss->player, extra=0x0
     FugitiveFromJustice = 4550, // none->player, extra=0x0
 }
 
@@ -197,47 +198,8 @@ class Hellmaker(BossModule module) : Components.Adds(module, (uint)OID.Hellmaker
     }
 }
 
-class Doom(BossModule module) : BossComponent(module)
-{
-    private Actor? _target;
-    private Actor? _victim;
-
-    public override void OnCastStarted(Actor caster, ActorCastInfo spell)
-    {
-        if ((AID)spell.Action.ID == AID.DeathPenalty)
-            _target = WorldState.Actors.Find(spell.TargetID);
-    }
-
-    public override void OnStatusGain(Actor actor, in ActorStatus status)
-    {
-        if ((SID)status.ID == SID.Doom)
-        {
-            _target = null;
-            _victim = actor;
-        }
-    }
-
-    public override void OnStatusLose(Actor actor, in ActorStatus status)
-    {
-        if ((SID)status.ID == SID.Doom)
-            _victim = null;
-    }
-
-    public override void AddHints(int slot, Actor actor, TextHints hints)
-    {
-        if (_target == actor)
-            hints.Add("Prepare to cleanse!", false);
-
-        if (_victim == actor && _victim.PendingDispels.Count == 0)
-            hints.Add("Cleanse yourself!");
-    }
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        if (_victim != null && Raid.TryFindSlot(_victim, out var v))
-            hints.ShouldCleanse.Set(v);
-    }
-}
+class Doom1(BossModule module) : Components.CleanseHint(module, (uint)SID.Doom1, AID.DeathPenalty);
+class Doom2(BossModule module) : Components.CleanseHint(module, (uint)SID.Doom2);
 
 class D112BloodyHeadsmanStates : StateMachineBuilder
 {
@@ -249,7 +211,8 @@ class D112BloodyHeadsmanStates : StateMachineBuilder
             .ActivateOnEnter<Dismemberment>()
             .ActivateOnEnter<PealOfJudgment>()
             .ActivateOnEnter<FlayingFlail>()
-            .ActivateOnEnter<Doom>()
+            .ActivateOnEnter<Doom1>()
+            .ActivateOnEnter<Doom2>()
             .ActivateOnEnter<ChoppingBlock>()
             .ActivateOnEnter<RelentlessTorment>()
             .ActivateOnEnter<ExecutionWheel>()

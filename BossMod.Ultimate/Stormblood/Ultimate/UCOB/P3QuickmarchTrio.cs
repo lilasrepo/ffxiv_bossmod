@@ -88,7 +88,7 @@ class P3QuickmarchTrio(BossModule module) : BossComponent(module)
 class P3TwistingDive(BossModule module) : Components.StandardAOEs(module, AID.TwistingDive, new AOEShapeRect(60, 4));
 class P3LunarDive(BossModule module) : Components.StandardAOEs(module, AID.LunarDive, new AOEShapeRect(60, 4));
 class P3MegaflareDive(BossModule module) : Components.StandardAOEs(module, AID.MegaflareDive, new AOEShapeRect(60, 6));
-class P3Twister(BossModule module) : Twister(module, AID.TwistingDive, 1.4f, 0.8f)
+class P3Twister(BossModule module) : Twister(module, AID.TwistingDive, 1.4f)
 {
     public bool Predicted => PredictedPositions.Count > 0;
 }
@@ -199,23 +199,13 @@ class P3TempestWing(BossModule module) : Components.TankbusterTether(module, AID
             // thick yellow line if pov player should pass this tether; thick green line is only used in encounters with specific tether priority (in this case it's random)
             var thickness = side.Player == pc && pc.Role != Role.Tank ? 2 : 1;
 
-            if (Arena.Config.ShowOutlinesAndShadows)
-            {
-                Arena.AddLine(side.Enemy.Position, side.Player.Position, 0xFF000000, thickness + 1);
-                Arena.AddCircle(side.Player.Position, 5, 0xFF000000, 2);
-            }
-
-            Arena.AddLine(side.Enemy.Position, side.Player.Position, color, thickness);
-            Arena.AddCircle(side.Player.Position, 5, ArenaColor.Danger);
+            Arena.AddLineWithShadow(side.Enemy.Position, side.Player.Position, color, thickness);
+            Arena.AddCircleWithShadow(side.Player.Position, 5, ArenaColor.Danger);
         }
 
         if (Tethers.Count == 0)
             foreach (var (_, p) in Raid.WithSlot().IncludedInMask(Targets))
-            {
-                if (Arena.Config.ShowOutlinesAndShadows)
-                    Arena.AddCircle(p.Position, 5, 0xFF000000, 2);
-                Arena.AddCircle(p.Position, 5, ArenaColor.Danger);
-            }
+                Arena.AddCircleWithShadow(p.Position, 5, ArenaColor.Danger);
     }
 
     public override void OnTethered(Actor source, in ActorTetherInfo tether)
@@ -271,7 +261,7 @@ class P3TempestWing(BossModule module) : Components.TankbusterTether(module, AID
             }
             else if (!Targets[slot])
             {
-                List<Func<WPos, float>> goal = [];
+                List<DistFn> goal = [];
 
                 foreach (var side in Tethers.Where(t => t.Player.Role != Role.Tank))
                 {

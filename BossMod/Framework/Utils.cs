@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace BossMod;
 
@@ -93,7 +94,7 @@ public static partial class Utils
 
     public static readonly Func<uint, uint> GetFateItem = Memoize((uint fateID) => Service.LuminaRow<Lumina.Excel.Sheets.Fate>(fateID)?.EventItem.RowId ?? 0);
 
-    public static bool IsMultiplayerDuty(WorldState world) => Service.LuminaRow<Lumina.Excel.Sheets.ContentFinderCondition>(world.CurrentCFCID) is { } cfc && cfc.AllowUndersized;
+    public static bool IsMultiplayerDuty(WorldState world) => Service.LuminaRow<Lumina.Excel.Sheets.ContentFinderCondition>(world.CurrentCFCID) is { AllowUndersized: true };
 
     public static bool IsUnsynced(WorldState world, Actor player) => world.CurrentCFCID > 0 && Service.LuminaRow<Lumina.Excel.Sheets.ContentFinderCondition>(world.CurrentCFCID) is { ClassJobLevelRequired: > 0, ClassJobLevelSync: > 0 } cfc && player.Level > cfc.ClassJobLevelSync;
 
@@ -351,6 +352,14 @@ public static partial class Utils
         return res;
     }
 
+    public static T[] GenArrayI<T>(int count, Func<int, T> gen)
+    {
+        var res = new T[count];
+        for (var i = 0; i < count; i++)
+            res[i] = gen(i);
+        return res;
+    }
+
     public static bool TextMatch(string haystack, string needle) => haystack.Contains(needle, StringComparison.InvariantCultureIgnoreCase);
 
     // bounds-checking access
@@ -387,7 +396,7 @@ public static partial class Utils
         return v;
     }
 
-    [GeneratedRegex("[^a-zA-Z0-9]")]
+    [GeneratedRegex(@"[^\p{L}\p{Nd}\p{Pc}\p{M}\p{Cf}]")]
     private static partial Regex NonAlphaNumRegex();
 
     public static IEnumerable<(string, T)> DedupKeys<T>(IEnumerable<(string, T)> items)
@@ -470,5 +479,20 @@ public static partial class Utils
             var subtarget = targetDir.CreateSubdirectory(subsource.Name);
             CopyRecursive(subsource, subtarget);
         }
+    }
+
+    sealed class OnDispose(Action action) : IDisposable
+    {
+        public void Dispose()
+        {
+            action();
+        }
+    }
+
+    public static IDisposable GetGlobalLock()
+    {
+        var m = new Mutex(false, "Global\\vbm-sync");
+        m.WaitOne();
+        return new OnDispose(m.ReleaseMutex);
     }
 }

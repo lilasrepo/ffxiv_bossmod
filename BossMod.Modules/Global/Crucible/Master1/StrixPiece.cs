@@ -87,7 +87,7 @@ class Properties(BossModule module) : BossComponent(module)
             Zones.Add(actor);
     }
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (state == 0x00040008)
             Zones.Remove(actor);
@@ -148,21 +148,6 @@ class AeroIII(BossModule module) : Components.KnockbackFromCastTarget(module, AI
         if (Sources(slot, actor).Any(s => s.Origin.InCircle(Arena.Center, 5)))
             hints.Add("Move feather!");
     }
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        foreach (var src in Sources(slot, actor))
-            if (!src.Origin.InCircle(Arena.Center, 5))
-            {
-                var orig = src.Origin;
-                var ctr = Arena.Center;
-                hints.AddForbiddenZone(Sdf.Discrete(p =>
-                {
-                    var dir = (p - orig).Normalized() * 25;
-                    return !(orig + dir).InCircle(ctr, 20);
-                }), src.Activation);
-            }
-    }
 }
 class Overdue(BossModule module) : Components.StandardAOEs(module, AID._Weaponskill_Overdue1, 15);
 
@@ -183,4 +168,3 @@ class StrixPieceStates : StateMachineBuilder
 
 [ModuleInfo(Incomplete = true, GroupType = BossModuleInfo.GroupType.CFC, GroupID = 1091, NameID = 14596)]
 public class StrixPiece(ModuleInit init) : BossModule(init, new(120, -420), new ArenaBoundsCircle(20));
-

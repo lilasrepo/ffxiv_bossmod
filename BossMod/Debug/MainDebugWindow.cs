@@ -1,4 +1,5 @@
-﻿using BossMod.Autorotation;
+using BossMod.Autorotation;
+using BossMod.Debug;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.Utility.Raii;
@@ -10,10 +11,11 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace BossMod;
 
-class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleManager zmm, ActionManagerEx amex, MovementOverride move, AIHintsBuilder hintBuilder, IDalamudPluginInterface dalamud) : UIWindow("Boss mod debug UI", false, new(300, 200))
+class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ActionManagerEx amex, MovementOverride move, Camera camera, AIHintsBuilder hintBuilder, IDalamudPluginInterface dalamud, Shadowcast shadows) : UIWindow("Boss mod debug UI", false, new(300, 200))
 {
     private readonly DebugObstacles _debugObstacles = new(hintBuilder.Obstacles, dalamud);
     private readonly DebugObjects _debugObjects = new();
+    private readonly DebugRaycast _debugRaycast = new(ws, camera, shadows);
     private readonly DebugParty _debugParty = new();
     private readonly DebugMapEffect _debugMapEffect = new(ws);
     private readonly DebugGraphics _debugGraphics = new();
@@ -36,6 +38,11 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         base.Dispose(disposing);
     }
 
+    public override void PreOpenCheck()
+    {
+        Service.Config.Get<DeveloperConfig>().DebugWindowOpen = IsOpen;
+    }
+
     public override unsafe void Draw()
     {
         var playerCID = UIState.Instance()->PlayerState.ContentId;
@@ -44,6 +51,8 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         ImGui.TextUnformatted($"Last RTT: {ws.Network.LastRTT}");
         // ImGui.TextUnformatted($"ID scramble: {Network.IDScramble.Delta} = {*Network.IDScramble.OffsetAdjusted} - {*Network.IDScramble.OffsetBaseFixed} - {*Network.IDScramble.OffsetBaseChanging}");
         ImGui.TextUnformatted($"Player mode: {(player is null ? "No player found" : Utils.CharacterInternal(player)->Mode.ToString())}");
+
+        ImGui.TextUnformatted($"Content flags: {ws.CurrentContentFlags}");
 
         var eventFwk = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework.Instance();
         var instanceDirector = eventFwk != null ? eventFwk->GetInstanceContentDirector() : null;
@@ -60,6 +69,10 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         if (ImGui.CollapsingHeader("Obstacles"))
         {
             _debugObstacles.Draw();
+        }
+        if (ImGui.CollapsingHeader("Shadowcasting"))
+        {
+            _debugRaycast.Draw();
         }
         if (ImGui.CollapsingHeader("Full object list"))
         {
@@ -93,14 +106,6 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         {
             DrawEffects();
         }
-        if (ImGui.CollapsingHeader("Gauge"))
-        {
-            var gauge = ws.Client.GaugePayload;
-            ImGui.Text($"Raw: {gauge.High:X8} {gauge.Low:X8}");
-            // TODO(api13): BeastmasterGauge (7.5 job) does not exist in CS 6966 (TC game 7.20)
-            //var as_ = ws.Client.GetGauge<BeastmasterGauge>();
-            //Dalamud.Utility.Util.ShowObject(as_);
-        }
         if (ImGui.CollapsingHeader("Map effects"))
         {
             _debugMapEffect.Draw();
@@ -112,11 +117,6 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         if (ImGui.CollapsingHeader("Party health"))
         {
             DrawPartyHealth();
-        }
-        if (ImGui.CollapsingHeader("Solo duty module"))
-        {
-            if (zmm.ActiveModule is QuestBattle.QuestBattle qb)
-                qb.DrawDebugInfo();
         }
         if (ImGui.CollapsingHeader("Graphics scene"))
         {
@@ -130,7 +130,7 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         {
             _debugGraphics.DrawMatrices();
         }
-        if (Camera.Instance != null && ImGui.CollapsingHeader("In-game overlay"))
+        if (ImGui.CollapsingHeader("In-game overlay"))
         {
             _debugGraphics.DrawOverlay();
         }
@@ -206,7 +206,7 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         if (player == null)
             return;
 
-        ImGui.TextUnformatted($"Forced movement direction: {MovementOverride.ForcedMovementDirection->Radians()}");
+        ImGui.TextUnformatted($"Forced movement direction: {move.ForcedMovementDirection->Radians()}");
         ImGui.SameLine();
         if (ImGui.Button("Add misdirection"))
             player->GetStatusManager()->SetStatus(20, 3909, 20.0f, 100, (GameObjectId)0xE0000000, true);
@@ -216,6 +216,9 @@ class MainDebugWindow(WorldState ws, RotationModuleManager autorot, ZoneModuleMa
         ImGui.SameLine();
         if (ImGui.Button("Add spinning"))
             player->GetStatusManager()->SetStatus(20, 2973, 20.0f, 7, (GameObjectId)0xE0000000, true);
+        ImGui.SameLine();
+        if (ImGui.Button("Add march"))
+            player->GetStatusManager()->SetStatus(20, 1681, 20.0f, 4, (GameObjectId)0xE0000000, true);
 
         if (ImGui.Button("Clear temp status"))
             player->GetStatusManager()->RemoveStatus(20);

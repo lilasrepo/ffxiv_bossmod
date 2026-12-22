@@ -89,7 +89,7 @@ public enum TetherID : uint
     BurningTether = 9
 }
 
-class TidalWave(BossModule module) : Components.KnockbackFromCastTarget(module, AID.TidalWave, 35, kind: Components.Knockback.Kind.DirForward)
+class TidalWave(BossModule module) : Components.KnockbackFromCastTarget(module, AID.TidalWave, 35, kind: Kind.DirForward)
 {
     private DateTime _knockbackUntil;
 
@@ -115,24 +115,7 @@ class TidalWave(BossModule module) : Components.KnockbackFromCastTarget(module, 
     }
 }
 class Levinbolt(BossModule module) : Components.SpreadFromIcon(module, (uint)IconID.Levinbolt, AID.Levinbolt, 5, 6);
-class Paralysis(BossModule module) : BossComponent(module)
-{
-    public override void AddHints(int slot, Actor actor, TextHints hints)
-    {
-        if (!actor.Class.CanEsuna())
-            return;
-        foreach (var member in Raid.WithoutSlot())
-            if (!member.IsDead && member.FindStatus(SID.Paralysis) != null && member.PendingDispels.Count == 0)
-                hints.Add($"Cleanse {member.Name}!");
-    }
-
-    public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
-    {
-        foreach (var (partySlot, member) in Raid.WithSlot())
-            if (!member.IsDead && member.FindStatus(SID.Paralysis) != null)
-                hints.ShouldCleanse.Set(partySlot);
-    }
-}
+class Paralysis(BossModule module) : Components.CleanseHint(module, (uint)SID.Paralysis);
 class EarthBreathBait(BossModule module) : Components.BaitAwayIcon(module, new AOEShapeCone(60, 30.Degrees()), (uint)IconID.EarthBreath, AID.EarthBreathAOE);
 class EarthBreathAOE(BossModule module) : Components.StandardAOEs(module, AID.EarthBreathAOE, new AOEShapeCone(60, 30.Degrees()));
 class IcicleAdds(BossModule module) : Components.AddsMulti(module, [(uint)OID.Icicle]);
@@ -148,12 +131,11 @@ class TailSlap(BossModule module) : Components.GroupedAOEs(module, [AID.TailSlap
 class Dragonfist(BossModule module) : Components.StandardAOEs(module, AID.DragonfistVisual, 16);
 class EarthenFurySmash(BossModule module) : Components.StandardAOEs(module, AID.EarthenFurySmash, new AOEShapeRect(20, 10));
 class SuperCyclone(BossModule module) : Components.KnockbackFromCastTarget(module, AID.SuperCyclone, 5);
+class SuperCycloneHits(BossModule module) : Components.RaidwideMultiHit(module, AID.AerialBlast, [AID.SuperCyclone], -6.1f, 2.1f, 3);
 class AerialBlast(BossModule module) : Components.Knockback(module, AID.AerialBlast)
 {
     private WPos _origin;
     private DateTime _activation;
-    private DateTime _positionDeadline;
-    private int _smallPushes;
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell)
     {
@@ -161,16 +143,7 @@ class AerialBlast(BossModule module) : Components.Knockback(module, AID.AerialBl
         {
             _origin = caster.Position;
             _activation = Module.CastFinishAt(spell, 1.6f);
-            _positionDeadline = Module.CastFinishAt(spell, -6.3f);
-            _smallPushes = 0;
         }
-    }
-
-    public override void OnEventCast(Actor caster, ActorCastEvent spell)
-    {
-        base.OnEventCast(caster, spell);
-        if ((AID)spell.Action.ID == AID.SuperCyclone && _activation != default)
-            _positionDeadline = ++_smallPushes < 3 ? WorldState.FutureTime(2.1f) : _activation;
     }
 
     public override IEnumerable<Source> Sources(int slot, Actor actor)
@@ -183,22 +156,18 @@ class AerialBlast(BossModule module) : Components.Knockback(module, AID.AerialBl
     {
         if (_activation == default || WorldState.CurrentTime > _activation.AddSeconds(0.5) || IsImmune(slot, _activation))
             return;
-        hints.AddForbiddenZone(ShapeDistance.InvertedCircle(_origin, 10), _positionDeadline);
-        var origin = _origin;
-        var center = Arena.Center;
-        var bounds = Arena.Bounds;
-        hints.AddForbiddenZone(Sdf.Discrete(p => !bounds.Contains(AwayFromSource(p, origin, 15) - center)), _positionDeadline);
+        base.AddAIHints(slot, actor, assignment, hints);
     }
 }
 class Hypernova(BossModule module) : Components.StackWithIcon(module, (uint)IconID.HypernovaStack, AID.Hypernova, 7, 6);
 class Spikesicle(BossModule module) : Components.StandardAOEs(module, AID.Spikesicle, new AOEShapeRect(64.5f, 5), maxCasts: 3);
-class SpikesicleKnockback(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Spikesicle, 10, maxCasts: 3, shape: new AOEShapeRect(64.5f, 5), kind: Components.Knockback.Kind.DirForward);
+class SpikesicleKnockback(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Spikesicle, 10, maxCasts: 3, shape: new AOEShapeRect(64.5f, 5), kind: Kind.DirForward);
 class DeathSentence(BossModule module) : Components.SingleTargetCast(module, AID.DeathSentence);
 class SpikedTail(BossModule module) : Components.SingleTargetCast(module, AID.SpikedTail);
 class Hellfire(BossModule module) : Components.RaidwideCast(module, AID.Hellfire);
 class DiamondDust(BossModule module) : Components.RaidwideCast(module, AID.DiamondDust);
 class JudgmentBolt(BossModule module) : Components.RaidwideCast(module, AID.JudgmentBolt);
-class IceStormRaidwide(BossModule module) : Components.RaidwideInstant(module, AID.IceStormRaidwide, 0);
+class IceStormRaidwide(BossModule module) : Components.RaidwideCastDelay(module, AID.IceStorm, AID.IceStormRaidwide, 0.6f);
 class Protostar(BossModule module) : Components.RaidwideCast(module, AID.Protostar);
 class DarkMatter(BossModule module) : Components.RaidwideCast(module, AID.DarkMatter);
 class EarthenFury(BossModule module) : Components.RaidwideCast(module, AID.EarthenFury);
@@ -309,7 +278,7 @@ class Fetters(BossModule module) : BossComponent(module)
 {
     public override void OnStatusLose(Actor actor, in ActorStatus status)
     {
-        if (status.ID == (uint)SID.Fetters && Raid.FindSlot(actor.InstanceID) >= 0)
+        if ((SID)status.ID == SID.Fetters && Raid.TryFindSlot(actor, out _))
             Arena.Bounds = new ArenaBoundsSquare(30);
     }
 }
@@ -319,7 +288,7 @@ class TailSlapArena(BossModule module) : BossComponent(module)
     private static readonly ArenaBoundsSquare Phase3Base = new(30);
     private PolygonClipper.Operand _arena = new([.. CurveApprox.Rect(new WDir(0, 1), 30, 30)]);
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (state != 0x00400080u || actor.OID != (uint)OID.Platform || actor.Position.AlmostEqual(default, 1f))
             return;
@@ -369,6 +338,7 @@ class T03ShinryuStates : StateMachineBuilder
             .ActivateOnEnter<DiamondDust>()
             .ActivateOnEnter<EarthenFurySmash>()
             .ActivateOnEnter<SuperCyclone>()
+            .ActivateOnEnter<SuperCycloneHits>()
             .ActivateOnEnter<AerialBlast>()
             .ActivateOnEnter<Hypernova>();
     }

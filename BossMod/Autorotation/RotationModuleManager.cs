@@ -12,7 +12,7 @@ public interface IRotationModuleData
 // the manager contains a set of rotation module instances corresponding to the selected preset/plan
 public sealed class RotationModuleManager : IDisposable
 {
-    private readonly record struct ActiveModule(int DataIndex, RotationModuleDefinition Definition, RotationModule Module);
+    public readonly record struct ActiveModule(int DataIndex, RotationModuleDefinition Definition, RotationModule Module);
     public readonly record struct LineOfSightFix(ulong TargetID, WPos Origin, WPos Destination);
 
     public readonly List<Preset> Presets = [];
@@ -26,7 +26,7 @@ public sealed class RotationModuleManager : IDisposable
     private readonly PartyRolesConfig _prc = Service.Config.Get<PartyRolesConfig>();
     private readonly EventSubscriptions _subscriptions;
     private List<(int index, ActiveModule module)>? _activeModules;
-    private IEnumerable<ActiveModule> ActiveModulesFlat => _activeModules?.Select(m => m.module) ?? [];
+    public IEnumerable<ActiveModule> ActiveModulesFlat => _activeModules?.Select(m => m.module) ?? [];
     private bool WantsLoSFix => ActiveModulesFlat.Any(m => m.Module.WantsLoSFix);
 
     public static readonly Preset ForceDisable = new(""); // empty preset, so if it's activated, rotation is force disabled
@@ -55,11 +55,9 @@ public sealed class RotationModuleManager : IDisposable
         (uint)Roleplay.SID.BorrowedFlesh, // used specifically for In from the Cold (Endwalker)
         (uint)Roleplay.SID.FreshPerspective, // sapphire weapon quest
 
-        // hacking interlude gimmick in Paradigm's Breach boss 3
-        //(uint)Shadowbringers.Alliance.A34RedGirl.SID.Program000000, (2633)
-        //(uint)Shadowbringers.Alliance.A34RedGirl.SID.ProgramFFFFFFF, (2632)
+        2632, 2633, // hacking interlude gimmick from shadowbringers alliance 3 B3
 
-        //(uint)Stormblood.Dungeon.D09DrownedCityOfSkalla.D092TheOldOne.SID.Transfiguration, (1448)
+        1448, // "Transfiguration" from Skalla B2
 
         565, // "Transfiguration" from certain pomanders in Palace of the Dead
         439, // "Toad", palace of the dead
@@ -102,7 +100,11 @@ public sealed class RotationModuleManager : IDisposable
             // (jerky dodge / no melee profile / won't path to target).
             // See project_bossmod_ai_walkback_recipe.
             WorldState.IsPvPAreaChanged.Subscribe(a => DirtyActiveModules(true)),
-            RotationModuleRegistry.Modified.Subscribe(() => DirtyActiveModules(true))
+            RotationModuleRegistry.Modified.Subscribe(() =>
+            {
+                Clear();
+                DirtyActiveModules(true);
+            })
         );
     }
 
@@ -115,10 +117,10 @@ public sealed class RotationModuleManager : IDisposable
     {
         // see whether current plan matches what should be active, and update if not; only rebuild actions if there is no active override
         var expectedPlan = CalculateExpectedPlan();
-        if (Planner?.Module != Bossmods.ActiveModule || Planner?.Plan != expectedPlan)
+        if (Planner?.Module != Bossmods.DrawnModule || Planner?.Plan != expectedPlan)
         {
             Service.Log($"[RMM] Changing active plan: '{Planner?.Plan?.Guid}' -> '{expectedPlan?.Guid}'");
-            Planner = Bossmods.ActiveModule != null ? new(Bossmods.ActiveModule, expectedPlan) : null;
+            Planner = Bossmods.DrawnModule != null ? new(Bossmods.DrawnModule, expectedPlan) : null;
             DirtyActiveModules(Presets.Count == 0);
         }
 
@@ -144,7 +146,7 @@ public sealed class RotationModuleManager : IDisposable
         {
             Hints.ForcedTarget = forced.Target != StrategyTarget.Automatic
                 ? ResolveTargetOverride(forced.Target, forced.TargetParam)
-                : (ResolveTargetOverride(StrategyTarget.EnemyWithHighestPriority, 0) ?? Bossmods.ActiveModule?.GetDefaultTarget(PlayerSlot));
+                : (ResolveTargetOverride(StrategyTarget.EnemyWithHighestPriority, 0) ?? Bossmods.DrawnModule?.GetDefaultTarget(PlayerSlot));
         }
 
         // auto actions
@@ -178,7 +180,7 @@ public sealed class RotationModuleManager : IDisposable
     {
         StrategyTarget.PointAbsolute => new(off1, off2),
         StrategyTarget.PointWaymark => WorldState.Waymarks[(Waymark)param] is var wm && wm != null ? new WPos(wm.Value.XZ()) + off1 * off2.Degrees().ToDirection() : default,
-        StrategyTarget.PointCenter or StrategyTarget.Automatic => (Bossmods.ActiveModule?.Center + off1 * off2.Degrees().ToDirection()) ?? Player?.Position ?? default,
+        StrategyTarget.PointCenter or StrategyTarget.Automatic => (Bossmods.DrawnModule?.Center + off1 * off2.Degrees().ToDirection()) ?? Player?.Position ?? default,
         _ => (ResolveTargetOverride(strategy, param)?.Position + off1 * off2.Degrees().ToDirection()) ?? Player?.Position ?? default,
     };
 
@@ -188,6 +190,9 @@ public sealed class RotationModuleManager : IDisposable
 
     public void Activate(Preset p, bool exclusive = false)
     {
+        if (exclusive && Presets.Count == 1 && Presets[0].Name == p.Name)
+            return;
+
         var dirty = Presets.Remove(ForceDisable);
         if (exclusive)
             Presets.Clear();
@@ -273,11 +278,11 @@ public sealed class RotationModuleManager : IDisposable
     private Plan? CalculateExpectedPlan()
     {
         var player = Player;
-        if (player == null || Bossmods.ActiveModule == null)
+        if (player == null || Bossmods.DrawnModule == null)
             return null; // nothing loaded/active, so no plan
-        if (Bossmods.ActiveModule.StateMachine.ActiveState == null && WorldState.Client.CountdownRemaining == null)
+        if (Bossmods.DrawnModule.StateMachine.ActiveState == null && WorldState.Client.CountdownRemaining == null)
             return null; // neither pull nor prepull
-        var plans = Database.Plans.GetPlans(Bossmods.ActiveModule.GetType(), player.Class);
+        var plans = Database.Plans.GetPlans(Bossmods.DrawnModule.GetType(), player.Class);
         return plans.SelectedIndex >= 0 ? plans.Plans[plans.SelectedIndex] : null;
     }
 

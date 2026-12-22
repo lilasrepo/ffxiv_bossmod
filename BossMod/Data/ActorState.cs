@@ -38,6 +38,10 @@ public sealed class ActorState : IEnumerable<Actor>
         foreach (var act in this)
         {
             yield return new OpCreate(act.InstanceID, act.OID, act.SpawnIndex, act.LayoutID, act.Name, act.NameID, act.Type, act.Class, act.Level, act.PosRot, act.HitboxRadius, act.HPMP, act.IsTargetable, act.IsAlly, act.OwnerID, act.FateID);
+            if (act.RawPosition != null)
+                yield return new OpRawPosition(act.InstanceID, act.RawPosition);
+            if (act.RawRotation != null)
+                yield return new OpRawRotation(act.InstanceID, act.RawRotation);
             if (act.IsDead)
                 yield return new OpDead(act.InstanceID, true);
             if (act.InCombat)
@@ -48,8 +52,12 @@ public sealed class ActorState : IEnumerable<Actor>
                 yield return new OpVisibility(act.InstanceID, act.Visibility);
             if (act.ModelState != default)
                 yield return new OpModelState(act.InstanceID, act.ModelState);
+            if (act.RenderFlags != 0)
+                yield return new OpRenderFlags(act.InstanceID, act.RenderFlags);
             if (act.EventState != 0)
                 yield return new OpEventState(act.InstanceID, act.EventState);
+            if (act.TimelineState != 0)
+                yield return new OpTimelineStateChange(act.InstanceID, act.TimelineState, 0);
             if (act.TargetID != 0)
                 yield return new OpTarget(act.InstanceID, act.TargetID);
             if (act.MountId != 0)
@@ -244,6 +252,42 @@ public sealed class ActorState : IEnumerable<Actor>
         public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("MOVE"u8).Emit(InstanceID, "X8").Emit(PosRot.XYZ()).Emit(PosRot.W.Radians());
     }
 
+    public Event<Actor> RawPositionChanged = new();
+    public sealed record class OpRawPosition(ulong InstanceID, Vector3? Position) : Operation(InstanceID)
+    {
+        protected override void ExecActor(WorldState ws, Actor actor)
+        {
+            actor.RawPosition = Position;
+            ws.Actors.RawPositionChanged.Fire(actor);
+        }
+
+        public override void Write(ReplayRecorder.Output output)
+        {
+            if (Position is { } pos)
+                output.EmitFourCC("APO+"u8).Emit(InstanceID, "X8").Emit(pos.X).Emit(pos.Y).Emit(pos.Z);
+            else
+                output.EmitFourCC("APO-"u8).Emit(InstanceID, "X8");
+        }
+    }
+
+    public Event<Actor> RawRotationChanged = new();
+    public sealed record class OpRawRotation(ulong InstanceID, float? Rotation) : Operation(InstanceID)
+    {
+        protected override void ExecActor(WorldState ws, Actor actor)
+        {
+            actor.RawRotation = Rotation;
+            ws.Actors.RawRotationChanged.Fire(actor);
+        }
+
+        public override void Write(ReplayRecorder.Output output)
+        {
+            if (Rotation is { } rot)
+                output.EmitFourCC("ARO+"u8).Emit(InstanceID, "X8").Emit(rot);
+            else
+                output.EmitFourCC("ARO-"u8).Emit(InstanceID, "X8");
+        }
+    }
+
     public Event<Actor> SizeChanged = new();
     public sealed record class OpSizeChange(ulong InstanceID, float HitboxRadius) : Operation(InstanceID)
     {
@@ -286,6 +330,17 @@ public sealed class ActorState : IEnumerable<Actor>
             ws.Actors.VisibilityChanged.Fire(actor);
         }
         public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("AVIS"u8).EmitActor(InstanceID).Emit(Value.Encode());
+    }
+
+    public Event<Actor> RenderFlagsChanged = new();
+    public sealed record class OpRenderFlags(ulong InstanceID, ulong RenderFlags) : Operation(InstanceID)
+    {
+        protected override void ExecActor(WorldState ws, Actor actor)
+        {
+            actor.RenderFlags = RenderFlags;
+            ws.Actors.RenderFlagsChanged.Fire(actor);
+        }
+        public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("ARND"u8).EmitActor(InstanceID).Emit(RenderFlags, "X8");
     }
 
     public Event<Actor> IsAllyChanged = new();
@@ -548,20 +603,15 @@ public sealed class ActorState : IEnumerable<Actor>
         public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("VFX "u8).EmitActor(InstanceID).Emit(VfxID).EmitActor(TargetID);
     }
 
-    // TODO: this should be an actor field (?)
-    public Event<Actor, ushort> EventObjectStateChange = new();
-    public sealed record class OpEventObjectStateChange(ulong InstanceID, ushort State) : Operation(InstanceID)
+    public Event<Actor, ushort, ushort> TimelineStateChanged = new();
+    public sealed record class OpTimelineStateChange(ulong InstanceID, ushort State, ushort Mask) : Operation(InstanceID)
     {
-        protected override void ExecActor(WorldState ws, Actor actor) => ws.Actors.EventObjectStateChange.Fire(actor, State);
-        public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("ESTA"u8).EmitActor(InstanceID).Emit(State, "X4");
-    }
-
-    // TODO: this should be an actor field (?)
-    public Event<Actor, ushort, ushort> EventObjectAnimation = new();
-    public sealed record class OpEventObjectAnimation(ulong InstanceID, ushort Param1, ushort Param2) : Operation(InstanceID)
-    {
-        protected override void ExecActor(WorldState ws, Actor actor) => ws.Actors.EventObjectAnimation.Fire(actor, Param1, Param2);
-        public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("EANM"u8).EmitActor(InstanceID).Emit(Param1, "X4").Emit(Param2, "X4");
+        protected override void ExecActor(WorldState ws, Actor actor)
+        {
+            actor.TimelineState = State;
+            ws.Actors.TimelineStateChanged.Fire(actor, State, Mask);
+        }
+        public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("EANM"u8).EmitActor(InstanceID).Emit(State, "X4").Emit(Mask, "X4");
     }
 
     // TODO: this needs more reversing...
@@ -582,6 +632,13 @@ public sealed class ActorState : IEnumerable<Actor>
             foreach (var (actor, id) in Actions)
                 output.EmitActor(actor).Emit(id, "X4");
         }
+    }
+
+    public Event<Actor, uint> ModeAttributeFlags = new();
+    public sealed record class OpModeAttributeFlags(ulong InstanceID, uint Flags) : Operation(InstanceID)
+    {
+        protected override void ExecActor(WorldState ws, Actor actor) => ws.Actors.ModeAttributeFlags.Fire(actor, Flags);
+        public override void Write(ReplayRecorder.Output output) => output.EmitFourCC("AMAF"u8).EmitActor(InstanceID).Emit(Flags, "X8");
     }
 
     public Event<Actor, ushort> EventNpcYell = new();

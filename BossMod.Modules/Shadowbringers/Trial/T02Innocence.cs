@@ -229,17 +229,11 @@ class InnocenceAdds(BossModule module) : Components.AddsMulti(module, [(uint)OID
 
 class SinSphere(BossModule module) : Components.GenericTowers(module)
 {
-    public override void OnActorCreated(Actor actor)
+    public override void Update()
     {
-        if (actor.OID == (uint)OID.MeteorTower)
-            Towers.Add(new(actor.Position, 5, 1, 2));
-    }
-
-    public override void OnActorDestroyed(Actor actor)
-    {
-        base.OnActorDestroyed(actor);
-        if (actor.OID == (uint)OID.MeteorTower)
-            Towers.Clear();
+        Towers.Clear();
+        foreach (var t in Module.Enemies(OID.MeteorTower).Where(a => !a.IsDestroyed))
+            Towers.Add(new(t.Position, 5, 1, 2));
     }
 }
 
@@ -323,5 +317,5 @@ public class T02Innocence(ModuleInit init) : BossModule(init, new(100, 100), new
     }
 }
 
-[ModuleInfo(Contributors = "Kagekazu", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 666, NameID = 8353, PrimaryActorOID = (uint)OID.BossP2, SortOrder = 2)]
+[ModuleInfo(Contributors = "Kagekazu", GroupType = BossModuleInfo.GroupType.CFC, GroupID = 666, NameID = 8353, PrimaryActorOID = (uint)OID.BossP2, SortOrder = 3)]
 public class T02InnocenceP2(ModuleInit init) : BossModule(init, new(100, 100), new ArenaBoundsCircle(20));

@@ -1,4 +1,4 @@
-﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -366,23 +366,19 @@ public class IntRenderer : IStrategyRenderer
         var cfg = (StrategyConfigInt)config;
         var f = ((StrategyValueInt)value).Value;
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        // API12 ImGuiNET has no SliderLong/InputLong; bridge via int (UI-bounded values fit comfortably).
-        var fInt = (int)Math.Clamp(f, int.MinValue, int.MaxValue);
         if (cfg.Drag)
         {
-            var minInt = (int)Math.Clamp(cfg.MinValue, int.MinValue, int.MaxValue);
-            var maxInt = (int)Math.Clamp(cfg.MaxValue, int.MinValue, int.MaxValue);
-            if (ImGui.SliderInt("", ref fInt, minInt, maxInt))
+            if (ImGui.SliderLong("", ref f, cfg.MinValue, cfg.MaxValue))
             {
-                value = new StrategyValueInt() { Value = fInt };
+                value = new StrategyValueInt() { Value = f };
                 return true;
             }
         }
         else
         {
-            if (ImGui.InputInt("", ref fInt, (int)cfg.Speed))
+            if (ImGui.InputLong("", ref f, (long)cfg.Speed))
             {
-                value = new StrategyValueInt() { Value = fInt };
+                value = new StrategyValueInt() { Value = f };
                 return true;
             }
         }

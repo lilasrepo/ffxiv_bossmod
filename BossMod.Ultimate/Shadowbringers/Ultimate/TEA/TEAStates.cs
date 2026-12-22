@@ -57,7 +57,12 @@ class TEAStates : StateMachineBuilder
         ComponentCondition<P1FluidSwing>(id, delay, comp => comp.NumCasts > 0, "Cleave")
             .ActivateOnEnter<P1FluidSwing>()
             .DeactivateOnExit<P1FluidSwing>()
-            .SetHint(StateMachine.StateHint.Tankbuster);
+            .SetHint(StateMachine.StateHint.Tankbuster)
+            .ExecOnEnter<P1BossPositioning>(p =>
+            {
+                p.DesiredLiquidPosition = Module.Arena.Center;
+                p.DesiredLiquidRotation = 180.Degrees();
+            });
     }
 
     // keeps cascade component active

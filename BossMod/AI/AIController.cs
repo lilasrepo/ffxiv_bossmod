@@ -1,4 +1,4 @@
-﻿using BossMod.Services;
+using BossMod.Services;
 using Dalamud.Game.ClientState.Conditions;
 
 namespace BossMod.AI;
@@ -17,8 +17,6 @@ sealed class AIController(WorldState ws, IAmex amex, IMovementOverride movement)
     private readonly IMovementOverride _movement = movement;
 
     public bool IsVerticalAllowed => Service.Condition[ConditionFlag.InFlight];
-    public Angle CameraFacing => (Camera.Instance()?.CameraAzimuth ?? 0).Radians() + 180.Degrees();
-    public Angle CameraAltitude => (Camera.Instance()?.CameraAltitude ?? 0).Radians();
 
     public void Clear()
     {
@@ -53,7 +51,7 @@ sealed class AIController(WorldState ws, IAmex amex, IMovementOverride movement)
         }
         else
         {
-            hints.ForceCancelCast |= ForceCancelCast && castInProgress;
+            hints.WantCancelCast |= ForceCancelCast && castInProgress;
         }
 
         if (hints.ForcedMovement == null && desiredPosition != null)

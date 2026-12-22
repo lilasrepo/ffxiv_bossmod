@@ -111,7 +111,7 @@ class DirectSeeding(BossModule module) : BossComponent(module)
         else
         {
             var off = WindOffset;
-            List<Func<WPos, float>> tiledist = [];
+            List<DistFn> tiledist = [];
             foreach (var t in TileCenters)
             {
                 tiledist.Add(ShapeDistance.Rect(t - off, default(Angle), 5, 5, 5));
@@ -121,13 +121,13 @@ class DirectSeeding(BossModule module) : BossComponent(module)
             }
             var zone = ShapeDistance.Union(tiledist);
 
-            if (zone(actor.Position) > 0)
+            if (zone.CallOnce(actor.Position) > 0)
             {
                 // normally the position of the seed we're carrying will lag behind our actual position in accordance with standard server latency
                 // jumping forces the server to acknowledge our current position (i think???) so we jump as soon as we enter a safe tile and then drop the seed
                 hints.WantJump = true;
                 if (actor.PosRot.Y > -11)
-                    hints.StatusesToCancel.Add(((uint)SID.Transporting, default));
+                    hints.WantCancelStatus.Add(((uint)SID.Transporting, default));
             }
             hints.AddForbiddenZone(zone, WorldState.FutureTime(5));
         }

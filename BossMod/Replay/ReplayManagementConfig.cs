@@ -1,8 +1,6 @@
 ﻿namespace BossMod;
 
-public record struct ReplayMemory(string Path, bool IsOpen, DateTime PlaybackPosition);
-
-[ConfigDisplay(Name = "Replays", Order = 0)]
+[ConfigDisplay(Name = "Replays", Order = 0, Group = "General")]
 public class ReplayManagementConfig : ConfigNode
 {
     [PropertyDisplay("Show replay management UI")]
@@ -11,8 +9,11 @@ public class ReplayManagementConfig : ConfigNode
     [PropertyDisplay("Auto record replays on duty start/end or outdoor module start/end")]
     public bool AutoRecord = true;
 
-    [PropertyDisplay("Auto record in Duty Recorder replays", tooltip: "Requires auto-record to be turned on")]
+    [PropertyDisplay("Auto record in Duty Recorder replays", depends: nameof(AutoRecord))]
     public bool AutoARR = true;
+
+    [PropertyDisplay("Anonymize replays", tooltip: "If this option is disabled, replays will contain your player's name, as well as the names of any other players you encounter. They will also contain the content IDs of you and your party members.", since: "7.5.5.4")]
+    public bool Anonymize = true;
 
     [PropertyDisplay("Max replays to keep before removal")]
     [PropertySlider(0, 1000)]
@@ -33,12 +34,9 @@ public class ReplayManagementConfig : ConfigNode
     [PropertyDisplay("Format for recorded logs")]
     public ReplayLogFormat WorldLogFormat = ReplayLogFormat.BinaryCompressed;
 
-    [PropertyDisplay("Open previously open replays on plugin reload")]
-    public bool RememberReplays;
+    [PropertyDisplay("Organize replays into zone- or duty-specific folders", tooltip: "If this option is enabled, the 'Max replays to keep' limit will be applied individually to each folder, NOT your overall total number of replays.")]
+    public bool ZoneSubfolders = false;
 
-    [PropertyDisplay("Remember playback position for previously opened replays")]
-    public bool RememberReplayTimes;
-
-    // TODO: this should not be part of the actual config! figure out where to store transient user preferences...
-    public List<ReplayMemory> ReplayHistory = [];
+    [PropertyDisplay("Automatically upload anonymous replays", since: "7.5.8.15")]
+    public bool Upload = false;
 }

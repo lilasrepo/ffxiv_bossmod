@@ -63,15 +63,19 @@ class WhiteHole(BossModule module) : Components.StandardAOEs(module, AID.WhiteHo
 
 class Shockwave(BossModule module) : Components.KnockbackFromCastTarget(module, AID.Shockwave, 19, shape: new AOEShapeCircle(19))
 {
-    public override bool DestinationUnsafe(int slot, Actor actor, WPos pos)
-        => !Module.Enemies(OID.Boss).Any(b => !b.IsDeadOrDestroyed && pos.InCircle(b.Position, A35Atomos.PlatformRadius));
+    public override PointTest DestinationUnsafe(int slot, Actor actor)
+    {
+        return Platforms.OurAtomos(Module, actor) is { } atomos
+            ? ShapeDistance.InvertedCircle(atomos.Position, A35Atomos.PlatformRadius).Discretize()
+            : PointTest.Never;
+    }
+
+    public override PointTest DestinationOutOfBounds(int slot, Actor actor) => PointTest.Never;
 
     public override void AddAIHints(int slot, Actor actor, PartyRolesConfig.Assignment assignment, AIHints hints)
     {
-        if (Platforms.OnRing(actor))
-            return;
-        foreach (var c in Casters.Where(c => Platforms.OnAtomosPlatform(Module, actor, c.Position)))
-            hints.AddForbiddenZone(ShapeDistance.InvertedCircle(c.Position, 1.5f), Module.CastFinishAt(c.CastInfo));
+        if (!Platforms.OnRing(actor))
+            base.AddAIHints(slot, actor, assignment, hints);
     }
 }
 
@@ -106,7 +110,7 @@ class JumpPads(BossModule module) : BossComponent(module)
 
     public static bool IsUpperPad(uint oid) => oid is >= (uint)OID.UpperPad1 and <= (uint)OID.UpperPad12;
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         if (!IsUpperPad(actor.OID))
             return;

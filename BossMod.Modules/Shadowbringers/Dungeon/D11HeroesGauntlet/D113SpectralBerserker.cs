@@ -2,7 +2,7 @@ namespace BossMod.Shadowbringers.Dungeon.D11HeroesGauntlet.D113SpectralBerserker
 
 public enum OID : uint
 {
-    Boss = 0x2EFD, // R3.000, x? 
+    Boss = 0x2EFD, // R3.000, x?
     Helper = 0x233C, // R0.500, x?, Helper type
     Rubble = 0x2EFE, // R2.500, x?
     RageVoidzone = 0x1EA1A1,
@@ -93,7 +93,8 @@ class WildRageKnockback(BossModule module) : Components.KnockbackFromCastTarget(
             if (!IsImmune(slot, src.Activation))
             {
                 var safeX = src.Origin.X < 750 ? 746 : 754;
-                hints.AddForbiddenZone(Sdf.Discrete(p => !p.InCircle(new(safeX, 479), 1) && !p.InCircle(new(safeX, 485), 1)), src.Activation);
+                var eitherSpot = ShapeDistance.InvertedCircle(new(safeX, 479), 1) & ShapeDistance.InvertedCircle(new(safeX, 485), 1);
+                hints.AddForbiddenZone(eitherSpot, src.Activation);
             }
     }
 }
@@ -215,7 +216,7 @@ class WildHole(BossModule module) : Components.CastCounter(module, AID.WildRampa
     public bool Safe => UnsafeAt > WorldState.CurrentTime;
     public float HoleSize => Safe ? 7f : 8f; // 7.5 is too big to reliably dodge the rage and 7 is too small to stay out from the berzerk.
 
-    public override void OnActorEAnim(Actor actor, uint state)
+    public override void OnActorTimelineStateChange(Actor actor, uint state)
     {
         // two event objects get spawned at the exact same location for each hole, idk why
         if ((OID)actor.OID == OID.RageVoidzone && state == 0x00010002 && !_zones.Any(z => z.AlmostEqual(actor.Position, 1)))
@@ -232,14 +233,10 @@ class WildHole(BossModule module) : Components.CastCounter(module, AID.WildRampa
     {
         if (_zones.Count > 0)
         {
-            var safe = UnsafeAt > WorldState.CurrentTime;
+            var holeSafe = UnsafeAt > WorldState.CurrentTime;
             var hs = HoleSize;
-            var zones = _zones.Select(z => ShapeDistance.Circle(z, hs));
-            hints.AddForbiddenZone(p =>
-            {
-                var inHole = zones.Min(z => z(p));
-                return safe ? -inHole : inHole;
-            }, UnsafeAt);
+            var zones = ShapeDistance.Union([.. _zones.Select(z => ShapeDistance.Circle(z, hs))]);
+            hints.AddForbiddenZone(zones.Inverted(holeSafe), UnsafeAt);
         }
     }
 

@@ -1,14 +1,16 @@
-using BossMod.Autorotation;
+﻿using Autofac;
+using Autofac.Features.AttributeFilters;
+using DalaMock.Shared.Interfaces;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Utility.Raii;
+using Microsoft.Extensions.Hosting;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace BossMod;
 
-public sealed class ReplayManager : IDisposable
+public sealed class ReplayManager(ILifetimeScope parentScope, IFileDialogManager fileDialogManager, [KeyFilter(Keys.ReplayDirectory)] DirectoryInfo logDir) : IHostedService, IDisposable
 {
     private sealed class ReplayEntry : IDisposable
     {
@@ -42,9 +44,9 @@ public sealed class ReplayManager : IDisposable
             Disposed = true;
         }
 
-        public void Show(RotationDatabase rotationDB)
+        public void Show(ILifetimeScope parentScope)
         {
-            Window ??= new(Replay.Result, rotationDB, InitialTime);
+            Window ??= new(Replay.Result, InitialTime, parentScope);
             Window.IsOpen = true;
             Window.BringToFront();
         }
@@ -71,21 +73,21 @@ public sealed class ReplayManager : IDisposable
         }
     }
 
-    private readonly RotationDatabase _rotationDB;
-    private readonly ReplayManagementConfig _config = Service.Config.Get<ReplayManagementConfig>();
     private readonly List<ReplayEntry> _replayEntries = [];
     private readonly List<AnalysisEntry> _analysisEntries = [];
+    private readonly ReplayHistory _replayHistory = ReplayHistory.Load();
     private int _nextAnalysisId;
     private string _path = "";
-    private string _fileDialogStartPath;
-    private FileDialog? _fileDialog;
+    private string _fileDialogStartPath = logDir.FullName;
+    private bool _convertAnonymize;
 
-    public ReplayManager(RotationDatabase rotationDB, string fileDialogStartPath)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        _rotationDB = rotationDB;
-        _fileDialogStartPath = fileDialogStartPath;
-        RestoreHistory();
+        if (Service.IsMock)
+            RestoreHistory();
     }
+
+    Task IHostedService.StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void Dispose()
     {
@@ -107,7 +109,7 @@ public sealed class ReplayManager : IDisposable
         {
             if (e.AutoShowWindow && e.Window == null && e.Replay.IsCompletedSuccessfully && e.Replay.Result.Ops.Count > 0)
             {
-                e.Show(_rotationDB);
+                e.Show(parentScope);
             }
         }
         // auto-show analysis windows that are now ready, auto dispose entries that had their windows closed
@@ -129,17 +131,19 @@ public sealed class ReplayManager : IDisposable
         DrawNewEntry();
         DrawEntries();
         DrawEntriesOperations();
+    }
 
-        if (_fileDialog?.Draw() ?? false)
-        {
-            if (_fileDialog.GetIsOk())
-            {
-                _path = _fileDialog.GetResults().FirstOrDefault() ?? "";
-                _fileDialogStartPath = _fileDialog.GetCurrentPath();
-            }
-            _fileDialog.Hide();
-            _fileDialog = null;
-        }
+    public void UnloadPaths(IEnumerable<string> paths)
+    {
+        var set = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (set.Count == 0)
+            return;
+
+        foreach (var e in _replayEntries.Where(e => !e.Disposed && set.Contains(e.Path)))
+            e.Dispose();
+        foreach (var a in _analysisEntries.Where(a => !a.Disposed && a.Replays.Any(r => set.Contains(r.Path))))
+            a.Dispose();
+        SaveHistory();
     }
 
     private void DrawEntries()
@@ -172,17 +176,25 @@ public sealed class ReplayManager : IDisposable
                 {
                     if (ImGui.MenuItem("Show"))
                     {
-                        e.Show(_rotationDB);
+                        e.Show(parentScope);
                         SaveHistory();
                     }
                     if (ImGui.MenuItem("Convert to verbose"))
-                        ConvertLog(e.Replay.Result, ReplayLogFormat.TextVerbose);
+                        ConvertLog(e.Replay.Result, ReplayLogFormat.TextVerbose, _convertAnonymize);
                     if (ImGui.MenuItem("Convert to short text"))
-                        ConvertLog(e.Replay.Result, ReplayLogFormat.TextCondensed);
+                        ConvertLog(e.Replay.Result, ReplayLogFormat.TextCondensed, _convertAnonymize);
                     if (ImGui.MenuItem("Convert to uncompressed binary"))
-                        ConvertLog(e.Replay.Result, ReplayLogFormat.BinaryUncompressed);
+                        ConvertLog(e.Replay.Result, ReplayLogFormat.BinaryUncompressed, _convertAnonymize);
                     if (ImGui.MenuItem("Convert to compressed binary"))
-                        ConvertLog(e.Replay.Result, ReplayLogFormat.BinaryCompressed);
+                        ConvertLog(e.Replay.Result, ReplayLogFormat.BinaryCompressed, _convertAnonymize);
+                    ImGui.Separator();
+                    if (ImGui.MenuItem("Upload"))
+                        Service.Mediator.Publish(new UploadReplay(e.Replay.Result.Path, true));
+                    ImGui.Separator();
+                    ImGuiP.PushItemFlag(ImGuiItemFlags.SelectableDontClosePopup, true);
+                    if (ImGui.MenuItem("Anonymize replay during conversion", _convertAnonymize))
+                        _convertAnonymize = !_convertAnonymize;
+                    ImGuiP.PopItemFlag();
                 }
             }
 
@@ -206,7 +218,7 @@ public sealed class ReplayManager : IDisposable
             return;
 
         var numSelected = _replayEntries.Count(e => e.Selected);
-        bool shouldSelectAll = _replayEntries.Count == 0 || numSelected < _replayEntries.Count;
+        var shouldSelectAll = _replayEntries.Count == 0 || numSelected < _replayEntries.Count;
         if (ImGui.Button(shouldSelectAll ? "Select all" : "Unselect all", new(80, 0)))
         {
             foreach (var e in _replayEntries)
@@ -244,12 +256,36 @@ public sealed class ReplayManager : IDisposable
     {
         ImGui.InputText("###path", ref _path, 500);
         ImGui.SameLine();
-        if (ImGui.Button("..."))
+        if (UIMisc.IconButton(Dalamud.Interface.FontAwesomeIcon.File))
         {
-            _fileDialog ??= new("select_log", "Select file or directory", "Log files{.log},All files{.*}", _fileDialogStartPath, "", ".log", 1, false, ImGuiFileDialogFlags.SelectOnly);
-            // TODO(api12): FileDialog.SelectionChanged event not present in API12 — drop the no-op subscription.
-            _fileDialog.Show();
+            // FIXME
+            var suffixFilter = Service.IsMock ? "log" : ".log";
+
+            fileDialogManager.OpenFileDialog("Select file", suffixFilter, (c, p) =>
+            {
+                if (c)
+                {
+                    _path = p[0];
+                    _fileDialogStartPath = new FileInfo(_path).Directory!.FullName;
+                }
+            }, 1, _fileDialogStartPath);
         }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open file");
+        ImGui.SameLine();
+        if (UIMisc.IconButton(Dalamud.Interface.FontAwesomeIcon.FolderOpen))
+        {
+            fileDialogManager.OpenFolderDialog("Select directory", (c, p) =>
+            {
+                if (c)
+                {
+                    _path = p;
+                    _fileDialogStartPath = p;
+                }
+            }, _fileDialogStartPath);
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open folder");
         ImGui.SameLine();
         using (ImRaii.Disabled(_path.Length == 0 || _replayEntries.Any(e => e.Path == _path)))
         {
@@ -320,32 +356,36 @@ public sealed class ReplayManager : IDisposable
         }
     }
 
-    private void ConvertLog(Replay r, ReplayLogFormat format)
+    private void ConvertLog(Replay r, ReplayLogFormat format, bool anonymize)
     {
         if (r.Ops.Count == 0)
             return;
 
-        var player = new ReplayPlayer(r);
-        player.WorldState.Frame.Timestamp = r.Ops[0].Timestamp; // so that we get correct name etc.
-        using var relogger = new ReplayRecorder(player.WorldState, format, false, new FileInfo(r.Path).Directory!, format.ToString(), false);
-        player.AdvanceTo(DateTime.MaxValue, () => { });
+        ReplayPlayer.WithPlayer(r, parentScope, player =>
+        {
+            player.WorldState.Frame.Timestamp = r.Ops[0].Timestamp; // so that we get correct name etc.
+            using var relogger = new ReplayRecorder(player.WorldState, format, false, new FileInfo(r.Path).Directory!, format.ToString(), anonymize);
+            player.AdvanceTo(DateTime.MaxValue, () => { });
+        });
     }
 
     private void SaveHistory()
     {
-        if (!RememberReplays)
-            return;
-        _config.ReplayHistory = [.. _replayEntries.Where(r => !r.Disposing).Select(r => new ReplayMemory(r.Path, r.Window?.IsOpen ?? false, r.Window?.CurrentTime ?? default))];
-        _config.Modified.Fire();
+        _replayHistory.History = [.. _replayEntries.Where(r => !r.Disposing).Select(r => new ReplayMemory(r.Path, r.Window?.IsOpen ?? false, r.Window?.CurrentTime ?? default))];
+        try
+        {
+            using (Utils.GetGlobalLock())
+                _replayHistory.Save();
+        }
+        catch (IOException ex)
+        {
+            Service.PluginLog.Warning(ex, "Unable to save replay history");
+        }
     }
 
     private void RestoreHistory()
     {
-        if (!RememberReplays)
-            return;
-        foreach (var memory in _config.ReplayHistory)
-            _replayEntries.Add(new(memory.Path, memory.IsOpen, _config.RememberReplayTimes ? memory.PlaybackPosition : null));
+        foreach (var rp in _replayHistory.History)
+            _replayEntries.Add(new(rp.Path, rp.IsOpen, rp.PlaybackPosition));
     }
-
-    private bool RememberReplays => Service.SigScanner == null && _config.RememberReplays;
 }

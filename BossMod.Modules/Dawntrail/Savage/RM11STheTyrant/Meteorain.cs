@@ -89,7 +89,7 @@ class FearsomeFireball2(BossModule module) : Components.GenericWildCharge(module
         if (Source == null)
             return;
 
-        List<Func<WPos, float>> zones = [];
+        List<DistFn> zones = [];
         switch (PlayerRoles[slot])
         {
             case PlayerRole.Target:
@@ -180,11 +180,7 @@ class Comet(BossModule module) : BossComponent(module)
         {
             Arena.Actor(enemy, ArenaColor.Object, true);
             if (DrawTrigger)
-            {
-                if (Arena.Config.ShowOutlinesAndShadows)
-                    Arena.AddCircle(enemy.Position, TriggerRadius, 0xFF000000, 2);
-                Arena.AddCircle(enemy.Position, TriggerRadius, ArenaColor.Object);
-            }
+                Arena.AddCircleWithShadow(enemy.Position, TriggerRadius, ArenaColor.Object);
         }
     }
 }

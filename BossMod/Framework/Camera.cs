@@ -1,29 +1,35 @@
-﻿using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Utility;
+using BossMod.Interfaces;
+using Dalamud.Plugin;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using Pictomancy;
 
 namespace BossMod;
 
-public class Camera
+public sealed class Camera(IDalamudPluginInterface dalamud) : ICamera, IDisposable
 {
-    private static Camera? _instance;
-    public static Camera? Instance()
-    {
-        return Service.IsMock ? null : (_instance ??= new());
-    }
-
     public Vector3 Origin;
     public Matrix4x4 View;
     public Matrix4x4 Proj;
     public Matrix4x4 ViewProj;
     public Vector4 NearPlane;
-    public float CameraAzimuth; // facing north = 0, facing west = pi/4, facing south = +-pi/2, facing east = -pi/4
+    public float CameraAzimuth { get; private set; } // facing north = 0, facing west = pi/4, facing south = +-pi/2, facing east = -pi/4
     public float CameraAltitude; // facing horizontally = 0, facing down = pi/4, facing up = -pi/4
     public Vector2 ViewportSize;
+    private readonly DtrConfig _uiConfig = Service.Config.Get<DtrConfig>();
 
-    record struct DrawLine(Vector2 From, Vector2 To, uint Color, float Thickness = 1);
+    record struct Line(Vector3 Start, Vector3 End, uint Color, float Thickness = 1, bool Occluded = true);
+    record struct Arc(Vector3 Center, float Radius, Angle Direction, Angle HalfAngle, uint Color, float Thickness = 1, bool Occluded = true);
+    // dimension = projection height (filled), thickness (stroked)
+    record struct Cone(Vector3 Center, float Radius, Angle Direction, Angle HalfAngle, uint Color, bool Filled, float Dimension = 1, bool Occluded = true);
+    record struct Circle(Vector3 Center, float Radius, uint Color, bool Filled, float Dimension, bool Occluded);
 
-    private readonly List<DrawLine> _worldDrawLines = [];
+    private readonly PctContext picto = PictoService.Initialize(dalamud);
+
+    private readonly List<Line> _lines = [];
+    private readonly List<Cone> _cones = [];
+    private readonly List<Arc> _arcs = [];
+    private readonly List<Circle> _circles = [];
+    private readonly List<(Vector3, Vector3, Vector3)> _triangles = [];
 
     public unsafe void Update()
     {
@@ -49,64 +55,91 @@ public class Camera
         CameraAltitude = MathF.Asin(View.M23);
         var device = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
         ViewportSize = new(device->Width, device->Height);
-    }
 
-    public void DrawWorldPrimitives()
-    {
-        if (_worldDrawLines.Count == 0)
-            return;
-
-        var dl = ImGui.GetBackgroundDrawList();
-        foreach (var l in _worldDrawLines)
-            dl.AddLine(l.From, l.To, l.Color, l.Thickness);
-        _worldDrawLines.Clear();
-    }
-
-    public void DrawWorldLine(Vector3 start, Vector3 end, uint color, float thickness = 1)
-    {
-        var p1w = start;
-        var p2w = end;
-        if (!ClipLineToNearPlane(ref p1w, ref p2w))
-            return;
-
-        var p1p = Vector4.Transform(p1w, ViewProj);
-        var p2p = Vector4.Transform(p2w, ViewProj);
-        var p1c = p1p.XY() * (1 / p1p.W);
-        var p2c = p2p.XY() * (1 / p2p.W);
-        var p1screen = new Vector2(0.5f * ViewportSize.X * (1 + p1c.X), 0.5f * ViewportSize.Y * (1 - p1c.Y)) + ImGuiHelpers.MainViewport.Pos;
-        var p2screen = new Vector2(0.5f * ViewportSize.X * (1 + p2c.X), 0.5f * ViewportSize.Y * (1 - p2c.Y)) + ImGuiHelpers.MainViewport.Pos;
-        _worldDrawLines.Add(new(p1screen, p2screen, color, thickness));
-    }
-
-    public void DrawWorldCone(Vector3 center, float radius, Angle direction, Angle halfWidth, uint color, float thickness = 1)
-    {
-        var numSegments = CurveApprox.CalculateCircleSegments(radius, halfWidth, 1 / 90f);
-        var delta = halfWidth / numSegments;
-
-        var prev = center + radius * (direction - delta * numSegments).ToDirection().ToVec3();
-        DrawWorldLine(center, prev, color, thickness);
-        for (var i = -numSegments + 1; i <= numSegments; ++i)
+        using var drawList = PictoService.Draw();
+        if (drawList != null)
         {
-            var curr = center + radius * (direction + delta * i).ToDirection().ToVec3();
-            DrawWorldLine(prev, curr, color, thickness);
-            prev = curr;
+            PctDxParams p(bool isLine, bool occluded) => new() { OcclusionTolerance = 0.2f, OccludedAlpha = occluded && _uiConfig.Occlude ? _uiConfig.OcclusionAlpha : 1 };
+
+            foreach (var line in _lines)
+                drawList.AddLine(line.Start, line.End, 0, line.Color, line.Thickness, p(true, line.Occluded));
+            foreach (var arc in _arcs)
+                drawList.AddArc(arc.Center, arc.Radius, (-arc.Direction - arc.HalfAngle).Rad, (-arc.Direction + arc.HalfAngle).Rad, arc.Color, thickness: arc.Thickness, p: p(true, arc.Occluded));
+
+            foreach (var cone in _cones)
+            {
+                if (cone.Filled)
+                    drawList.AddFanFilled(cone.Center, 0, cone.Radius, (-cone.Direction - cone.HalfAngle).Rad, (-cone.Direction + cone.HalfAngle).Rad, cone.Color, p: p(false, cone.Occluded) with { ProjectionHeight = cone.Dimension });
+                else
+                    drawList.AddFan(cone.Center, 0, cone.Radius, (-cone.Direction - cone.HalfAngle).Rad, (-cone.Direction + cone.HalfAngle).Rad, cone.Color, thickness: cone.Dimension, p: p(true, cone.Occluded));
+            }
+
+            foreach (var circle in _circles)
+            {
+                if (circle.Filled)
+                    drawList.AddCircleFilled(circle.Center, circle.Radius, circle.Color, p: p(isLine: false, occluded: circle.Occluded) with { ProjectionHeight = circle.Dimension });
+                else if (circle.Radius > 0)
+                    drawList.AddCircle(circle.Center, circle.Radius, circle.Color, thickness: circle.Dimension, p: p(false, circle.Occluded));
+                else
+                    drawList.AddDot(circle.Center, circle.Dimension, circle.Color);
+            }
+
+            foreach (var (x, y, z) in _triangles)
+            {
+                drawList.AddTriangleFilled(x, y, z, 0x3030FF30, new()
+                {
+                    OccludedAlpha = 1,
+                    OcclusionTolerance = 0,
+                });
+            }
         }
-        DrawWorldLine(prev, center, color, thickness);
+
+        _lines.Clear();
+        _cones.Clear();
+        _arcs.Clear();
+        _circles.Clear();
+        _triangles.Clear();
     }
 
-    public void DrawWorldCircle(Vector3 center, float radius, uint color, float thickness = 1)
+    public void AddLine(Vector3 start, Vector3 end, uint color, float thickness = 1, bool occluded = true)
     {
-        var numSegments = CurveApprox.CalculateCircleSegments(radius, 360.Degrees(), 1 / 90f);
-        var prev = center + new Vector3(0, 0, radius);
-        for (var i = 1; i <= numSegments; ++i)
-        {
-            var curr = center + radius * (i * 360.0f / numSegments).Degrees().ToDirection().ToVec3();
-            DrawWorldLine(curr, prev, color, thickness);
-            prev = curr;
-        }
+        //if ((end.X, end.Z) == (start.X, start.Z) && end.Y != start.Y)
+        //    Service.PluginLog.Warning($"Line {start} -> {end} is purely vertical, pictomancy doesn't like this");
+
+        _lines.Add(new(start, end, color, thickness, occluded));
     }
 
-    public void DrawWorldSphere(Vector3 center, float radius, uint color, float thickness = 1)
+    public void AddArc(Vector3 center, float radius, Angle direction, Angle halfWidth, uint color, float thickness = 1, bool occluded = true)
+    {
+        _arcs.Add(new(center, radius, direction, halfWidth, color, thickness, occluded));
+    }
+
+    public void AddCone(Vector3 center, float radius, Angle direction, Angle halfWidth, uint color, float thickness = 1, bool occluded = true)
+    {
+        _cones.Add(new(center, radius, direction, halfWidth, color, false, thickness, occluded));
+    }
+
+    public void AddConeFilled(Vector3 center, float radius, Angle direction, Angle halfWidth, uint color, float projectionHeight = 0, bool occluded = true)
+    {
+        _cones.Add(new(center, radius, direction, halfWidth, color, true, projectionHeight, occluded));
+    }
+
+    public void AddCircle(Vector3 center, float radius, uint color, float thickness = 1, bool occluded = true)
+    {
+        _circles.Add(new(center, radius, color, false, thickness, occluded));
+    }
+
+    public void AddCircleFilled(Vector3 center, float radius, uint color, float projectionHeight = 0, bool occluded = true)
+    {
+        _circles.Add(new(center, radius, color, true, projectionHeight, occluded));
+    }
+
+    public void AddTriangle(Vector3 a, Vector3 b, Vector3 c)
+    {
+        _triangles.Add((a, b, c));
+    }
+
+    public void AddSphere(Vector3 center, float radius, uint color, float thickness = 1)
     {
         var numSegments = CurveApprox.CalculateCircleSegments(radius, 360.Degrees(), 1 / 90f);
         var prev1 = center + new Vector3(0, 0, radius);
@@ -118,33 +151,17 @@ public class Camera
             var curr1 = center + radius * new Vector3(dir.X, 0, dir.Z);
             var curr2 = center + radius * new Vector3(0, dir.Z, dir.X);
             var curr3 = center + radius * new Vector3(dir.Z, dir.X, 0);
-            DrawWorldLine(curr1, prev1, color, thickness);
-            DrawWorldLine(curr2, prev2, color, thickness);
-            DrawWorldLine(curr3, prev3, color, thickness);
+            AddLine(curr1, prev1, color, thickness);
+            AddLine(curr2, prev2, color, thickness);
+            AddLine(curr3, prev3, color, thickness);
             prev1 = curr1;
             prev2 = curr2;
             prev3 = curr3;
         }
     }
 
-    private bool ClipLineToNearPlane(ref Vector3 a, ref Vector3 b)
+    public void Dispose()
     {
-        var an = Vector4.Dot(new(a, 1), NearPlane);
-        var bn = Vector4.Dot(new(b, 1), NearPlane);
-        if (an >= 0 && bn >= 0)
-            return false; // line fully behind near plane
-
-        if (an > 0 || bn > 0)
-        {
-            var ab = b - a;
-            var abn = Vector3.Dot(ab, NearPlane.XYZ());
-            var t = -an / abn;
-            var p = a + t * ab;
-            if (an > 0)
-                a = p;
-            else
-                b = p;
-        }
-        return true;
+        picto.Dispose();
     }
 }

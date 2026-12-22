@@ -10,34 +10,40 @@ abstract partial class AutoClear : ZoneModule
 
     private readonly List<Vector3> _trapsCurrentFloor = [];
 
-    private void FilterTraps()
+    private void UpdateTrapsFloorset(List<Vector3> trapsZone)
+    {
+        _trapsCurrentZone.Clear();
+        _trapsCurrentZone.AddRange(trapsZone);
+        _trapsCurrentZone.RemoveAll(t => ProblematicTrapLocations.Any(l => l.AlmostEqual(t.ToWPos(), 0.1f)));
+
+        UpdateTrapsFloor();
+    }
+
+    // called when trap dataset didn't change but active rooms did
+    private void UpdateTrapsFloor()
     {
         _trapsCurrentFloor.Clear();
-        if (_trapsCurrentZone.Count == 0)
-        {
-            _trapsCurrentZone.AddRange(PalacePalInterop.GetTrapLocationsForZone(World.CurrentZone));
-            _trapsCurrentZone.RemoveAll(t => ProblematicTrapLocations.Any(l => l.AlmostEqual(t.ToWPos(), 0.1f)));
-        }
 
         if (Palace.Progress.Tileset >= 0 && Palace.Progress.Tileset < _floorRects.Count)
-        {
             for (var i = 0; i < Palace.Rooms.Length; i++)
                 if (Palace.Rooms[i] > 0 && !Palace.Rooms[i].HasFlag(RoomFlags.Home))
                     _trapsCurrentFloor.AddRange(_trapsCurrentZone.Where(t => _floorRects[Palace.Progress.Tileset][i].Contains(t)));
-        }
 
         foreach (var a in World.Actors)
-            HandleBeacon(a);
+            HandleBeaconCreated(a);
     }
 
     private void DrawTraps()
     {
         if (_config.DrawTraps)
             foreach (var p in _trapsCurrentFloor)
-                Camera.Instance()?.DrawWorldCircle(p, 2, 0xFF0000FF, 2);
+            {
+                Service.Camera.AddCircleFilled(p, TrapRadius, 0x402929FF);
+                Service.Camera.AddCircle(p, TrapRadius, 0xFF2929FF, 2);
+            }
     }
 
-    private void HandleTrap(Actor actor, ActorCastEvent ev)
+    private void HandleTrapTriggered(Actor actor, ActorCastEvent ev)
     {
         switch (ev.Action.ID)
         {
@@ -57,9 +63,9 @@ abstract partial class AutoClear : ZoneModule
         }
     }
 
-    private void HandleBeacon(Actor c)
+    private void HandleBeaconCreated(Actor c)
     {
         if ((OID)c.OID is OID.BeaconHoH or OID.BandedCofferIndicator)
-            _trapsCurrentFloor.RemoveAll(t => t.ToWPos().InCircle(c.Position, 2));
+            _trapsCurrentFloor.RemoveAll(t => t.ToWPos().InCircle(c.Position, TrapRadius));
     }
 }
