@@ -163,7 +163,14 @@ public sealed class ModulePackService(IDalamudPluginInterface dalamud, IPluginLo
             if (File.Exists(src))
             {
                 // porting-note(TC): upstream skips the copy when dest's version >= src's. A TC-only republish rebuilds the packs without
-                // moving their version, so always overwrite; the packs must match the BossMod.dll they were built against.
+                // moving their version, so compare content instead; the packs must match the BossMod.dll they were built against.
+                // An identical file must not be rewritten: another running client watches this directory and would reload its packs.
+                if (File.Exists(dest) && File.ReadAllBytes(src).AsSpan().SequenceEqual(File.ReadAllBytes(dest)))
+                {
+                    logger.Debug($"[Installer] {dest} is identical to {src}, skipping copy");
+                    return;
+                }
+
                 logger.Debug($"[Installer] copied {src} to {dest}");
                 File.Copy(src, Path.Join(ModuleDir, filename), true);
 

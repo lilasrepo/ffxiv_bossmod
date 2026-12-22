@@ -33,6 +33,9 @@ public sealed record class Preset(string Name)
 
     public string Name = Name;
     public List<ModuleSettings> Modules = [];
+    // porting-note(TC): modules missing from the registry when this preset was read (a pack reload empties it for a moment).
+    // Written back unchanged, otherwise the next save erases them from the user's database.
+    public readonly List<(string Name, JsonElement Settings)> UnresolvedModules = [];
 
     public Preset MakeClone(bool includeTransient)
     {
@@ -45,6 +48,7 @@ public sealed record class Preset(string Name)
                 ms.TransientSettings.AddRange(m.TransientSettings);
             res.Modules.Add(ms);
         }
+        res.UnresolvedModules.AddRange(UnresolvedModules);
         return res;
     }
 
@@ -136,6 +140,7 @@ public class JsonPresetConverter : JsonConverter<Preset>
             if (!RotationModuleRegistry.Modules.TryGetValue(jm.Name, out var md))
             {
                 Service.PluginLog.Warning($"Error while deserializing preset {res.Name}: failed to find module {jm.Name}");
+                res.UnresolvedModules.Add((jm.Name, jm.Value.Clone()));
                 continue;
             }
 
@@ -217,6 +222,13 @@ public class JsonPresetConverter : JsonConverter<Preset>
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
+        }
+        foreach (var (name, settings) in value.UnresolvedModules)
+        {
+            if (value.Modules.Any(m => m.Type.FullName == name))
+                continue;
+            writer.WritePropertyName(name);
+            settings.WriteTo(writer);
         }
         writer.WriteEndObject();
         writer.WriteEndObject();
