@@ -1,54 +1,52 @@
-# Boss Mod（繁中移植版 · TC13） / Traditional-Chinese Port
+# Boss Mod（繁中服移植版）
 
-> 別再倒在王的機制上。<br>
-> Don't fail at raid mechanics anymore.
+顯示首領戰的機制提示與安全位置，並提供自動循環與自動走位。AutoDuty 等自動化插件會用它來處理戰鬥。
 
-**繁體中文**：這是 **[Boss Mod](https://github.com/awgil/ffxiv_bossmod)** 的繁體中文客戶端移植版，對應 **FFXIV 7.20 / yanmucorp Dalamud API13（.NET 9）**。本專案僅做相容性移植，**非官方、非原作維護**；所有原始功能與設計著作權歸原作者 **veyn**。
+這是 [awgil/ffxiv_bossmod](https://github.com/awgil/ffxiv_bossmod) 的非官方移植版，供繁體中文版 FFXIV 使用。所有插件的安裝方式和說明請看[插件總覽](https://github.com/lilasrepo/DalamudPlugins#readme)。
 
-**English**: A Traditional-Chinese-client port of **[Boss Mod](https://github.com/awgil/ffxiv_bossmod)** targeting **FFXIV 7.20 / yanmucorp Dalamud API13 (.NET 9)**. Compatibility port only — **unofficial and not maintained by the original author**. All original work © **veyn**.
+## 功能
+
+- 機制雷達：畫出攻擊範圍與安全位置
+- 自動循環：依預設（preset）自動施放技能
+- AI 模式：自動走位、跟隨隊員
+- 重播：記錄並回放戰鬥過程
+
+## 安裝
+
+1. 在遊戲內輸入 `/xlsettings`，切到「實驗性功能」分頁。
+2. 在「自訂插件存放庫」貼上下面的網址，按 **+**，再儲存。
+
+   ```
+   https://raw.githubusercontent.com/lilasrepo/DalamudPlugins/main/pluginmaster.json
+   ```
+
+3. 輸入 `/xlplugins`，搜尋 **Boss Mod** 並安裝。
+
+## 使用方式
+
+輸入 `/vbm` 開啟設定。要用自動循環時，輸入 `/vbm ar` 開啟循環視窗並選擇預設。
+
+| 指令 | 說明 |
+|---|---|
+| `/vbm` | 開啟設定 |
+| `/vbm ar` | 開關自動循環視窗 |
+| `/vbm ar set <預設名稱>` | 改用指定的預設 |
+| `/vbm ar clear` | 清除目前的預設 |
+| `/vbm ai on` | 開啟 AI 模式 |
+| `/vbm ai off` | 關閉 AI 模式 |
+| `/vbm r` | 開關重播管理視窗 |
+
+## 問題回報
+
+請到 [DalamudPlugins 的 Issues](https://github.com/lilasrepo/DalamudPlugins/issues) 回報，**不要回報給原作者**。
+
+## 原作者與授權
+
+- 原作者：veyn
+- 原始 repo：[awgil/ffxiv_bossmod](https://github.com/awgil/ffxiv_bossmod)
+- 授權依原始 repo 為準，著作權屬於原作者。
+- 使用第三方插件可能違反遊戲規範，請自行評估並承擔風險。
 
 ---
 
-## 這是什麼 / About
-
-一套協助應付王戰機制的工具，提供機制提示、走位輔助與自動循環（AutoRotation），降低高難度戰鬥的門檻。也是 AutoDuty 等自動化插件的戰鬥／循環基礎之一。
-
-A toolkit that simplifies boss fights — mechanic hints, movement assistance and auto-rotation — lowering the barrier for high-end content. Also serves as a combat/rotation backend for automation plugins like AutoDuty.
-
-## 安裝 / Installation
-
-**繁體中文**
-1. 使用 **XIVTCLauncher** 啟動繁體中文客戶端。
-2. 遊戲內輸入 `/xlsettings` → 切到 **Experimental** 分頁 → **Custom Plugin Repositories（自訂插件庫）**。
-3. 貼上下列網址並按 **+** 儲存：
-   ```
-   https://raw.githubusercontent.com/lilasrepo/DalamudPlugins/main/pluginmaster.json
-   ```
-4. 輸入 `/xlplugins`，搜尋 **Boss Mod (TC13)** → 安裝 → 啟用。
-
-**English**
-1. Launch the Traditional-Chinese client with **XIVTCLauncher**.
-2. In-game, type `/xlsettings` → **Experimental** tab → **Custom Plugin Repositories**.
-3. Add this URL and save with **+**:
-   ```
-   https://raw.githubusercontent.com/lilasrepo/DalamudPlugins/main/pluginmaster.json
-   ```
-4. Type `/xlplugins`, search **Boss Mod (TC13)** → Install → Enable.
-
-## 對應版本 / Compatibility
-
-| 項目 / Item | 版本 / Version |
-|---|---|
-| 遊戲 / Game | FFXIV 7.20（繁中客戶端 / TC client） |
-| Dalamud | yanmucorp API13（.NET 9） |
-| 移植自上游 / Ported from upstream | v7.5.0.26 |
-
-## 原作與授權 / Credits & License
-
-本專案 fork 自 **[awgil/ffxiv_bossmod](https://github.com/awgil/ffxiv_bossmod)**，授權沿用上游；所有原始功能著作權歸 **veyn**。<br>
-Forked from **[awgil/ffxiv_bossmod](https://github.com/awgil/ffxiv_bossmod)**. License follows upstream; all original work © **veyn**.
-
-## 免責聲明 / Disclaimer
-
-第三方插件，使用風險自負。**移植相關問題請回報到本 repo 的 Issues，請勿打擾上游原作者。**<br>
-Third-party plugin — use at your own risk. **For port-specific issues please open an Issue here; do not contact the upstream author.**
+**English**: Unofficial port of [awgil/ffxiv_bossmod](https://github.com/awgil/ffxiv_bossmod) for the Traditional Chinese FFXIV client. All original work belongs to its authors. Please report problems with this port [here](https://github.com/lilasrepo/DalamudPlugins/issues), not to the original authors.
