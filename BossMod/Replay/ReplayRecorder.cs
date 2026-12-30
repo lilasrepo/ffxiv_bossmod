@@ -6,7 +6,7 @@ namespace BossMod;
 
 public sealed class ReplayRecorder : IDisposable
 {
-    public const int Version = 32;
+    public const int Version = 33;
 
     // approach copied from https://stackoverflow.com/a/2565861
     // we don't care about reversing this "encryption" step; all we care about is that each unique ContentID is mapped to a unique "random" ContentID
@@ -86,6 +86,10 @@ public sealed class ReplayRecorder : IDisposable
                     fakeName = "Adventurer";
                 return Emit($"{fakeName} L{level}");
             }
+
+            // these are named by players
+            if (Anonymous && (Type is ActorType.Chocobo or ActorType.Retainer))
+                return Emit(Type.ToString());
 
             return Emit(name);
         }
@@ -393,6 +397,10 @@ public sealed class ReplayRecorder : IDisposable
 
     private void Log(WorldState.Operation op)
     {
+        // raw packets contain names and content ids of other players
+        if (Anonymous && op is NetworkState.OpServerIPC)
+            return;
+
         _logger.StartEntry(op.Timestamp);
         op.Write(_logger);
         _logger.EndEntry();
